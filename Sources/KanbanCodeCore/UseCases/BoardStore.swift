@@ -3325,6 +3325,8 @@ public final class BoardStore: @unchecked Sendable {
 
     // Dependencies for reconciliation
     private var isReconciling = false
+    /// Whether a reconcile has finished: only the first one shows loading.
+    private var hasReconciled = false
     private var lastGHLookup: ContinuousClock.Instant = .now - .seconds(600)
     private var ghRateLimitedUntil: ContinuousClock.Instant = .now
     private var lastAutoBranchDiscovery: ContinuousClock.Instant = .now - .seconds(120)
@@ -3631,8 +3633,12 @@ public final class BoardStore: @unchecked Sendable {
         isReconciling = true
         defer { isReconciling = false }
 
-        // Only show loading indicator on first reconcile, not periodic refreshes
-        if state.links.isEmpty { dispatch(.setLoading(true)) }
+        // Only show loading indicator on first reconcile, not periodic refreshes.
+        // An empty board stays empty between passes, so it is not the test:
+        // flipping loading on every pass made the empty-board hint and the
+        // toolbar blink every few seconds.
+        if !hasReconciled, state.links.isEmpty { dispatch(.setLoading(true)) }
+        defer { hasReconciled = true }
         let reconcileStart = ContinuousClock.now
 
         do {
