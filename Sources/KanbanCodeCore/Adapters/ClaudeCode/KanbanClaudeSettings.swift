@@ -69,8 +69,16 @@ public enum KanbanClaudeSettings {
         kanbanHome: String = HookRestorer.defaultKanbanHome,
         skillSource: String? = nil
     ) throws -> Bool {
-        try HookManager.deployHookScript(to: (kanbanHome as NSString).appendingPathComponent("hook.sh"))
-        try HookManager.deployStatusLineScript(to: (kanbanHome as NSString).appendingPathComponent("statusline.sh"))
+        // Written only when they differ: this runs every few minutes, and an
+        // unchanged script is left as it is.
+        let hook = (kanbanHome as NSString).appendingPathComponent("hook.sh")
+        if (try? String(contentsOfFile: hook, encoding: .utf8)) != HookManager.hookScriptContent {
+            try HookManager.deployHookScript(to: hook)
+        }
+        let statusLine = (kanbanHome as NSString).appendingPathComponent("statusline.sh")
+        if (try? String(contentsOfFile: statusLine, encoding: .utf8)) != HookManager.statusLineScriptContent {
+            try HookManager.deployStatusLineScript(to: statusLine)
+        }
         _ = try PermissionHook.writeScript((kanbanHome as NSString).appendingPathComponent("permission-hook.sh"))
         _ = try VaultHook.writeScript((kanbanHome as NSString).appendingPathComponent("vault-hook.sh"))
         try writeRushWrapper(kanbanHome: kanbanHome)

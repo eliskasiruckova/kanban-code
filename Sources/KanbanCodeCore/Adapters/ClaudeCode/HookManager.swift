@@ -255,7 +255,7 @@ public enum HookManager {
         )
     }
 
-    private static let hookScriptContent = """
+    static let hookScriptContent = """
     #!/usr/bin/env bash
     # Kanban hook handler for coding assistants (Claude Code, Gemini CLI).
     # Receives JSON on stdin from hooks, appends a timestamped
@@ -414,7 +414,7 @@ public enum HookManager {
         )
     }
 
-    private static let statusLineScriptContent = """
+    static let statusLineScriptContent = """
     #!/usr/bin/env bash
     # Kanban Code statusline — captures context/token usage per session.
     # Claude Code sends JSON via stdin after each assistant response.
