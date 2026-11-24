@@ -27,6 +27,13 @@ struct InheritedSessionEnvironmentTests {
         #expect(InheritedSessionEnvironment.inherited(in: ["TMPDIR": "/var/folders/ab/T/", "HOME": "/Users/me"]).isEmpty)
     }
 
+    @Test("A conda environment active where the app started is left for each shell to activate")
+    func dropsCondaActivation() {
+        let env = ["CONDA_SHLVL": "1", "CONDA_PREFIX": "/Users/me/miniconda3", "CONDA_DEFAULT_ENV": "base",
+                   "PATH": "/usr/bin:/Users/me/miniconda3/bin", "HOME": "/Users/me"]
+        #expect(InheritedSessionEnvironment.inherited(in: env) == ["CONDA_DEFAULT_ENV", "CONDA_PREFIX", "CONDA_SHLVL"])
+    }
+
     @Test("A tmux server started from an agent's shell stops passing that agent on to new panes")
     func tmuxServerDropsInheritedVariables() throws {
         guard let tmux = ShellCommand.findExecutable("tmux") else { return }

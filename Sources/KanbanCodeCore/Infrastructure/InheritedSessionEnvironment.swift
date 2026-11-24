@@ -1,7 +1,8 @@
 import Foundation
 
-/// The variables an agent session sets for the commands it runs, and the
-/// Anthropic key variables a shell may carry. An app
+/// The variables an agent session sets for the commands it runs, the
+/// Anthropic key variables a shell may carry, and the state of a Python
+/// environment activated in that shell. An app
 /// launched from such a session (`make run-app` in a card's shell) inherits
 /// them, and passes them on to every session it starts: rush then files a
 /// card's session under the one that launched the app (RUSH_SESSION), and
@@ -16,6 +17,14 @@ public enum InheritedSessionEnvironment {
         // A shell that held an Anthropic API key would make every session
         // the app starts bill that key instead of the signed-in account.
         "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
+        // A Python environment active in the shell the app was launched from.
+        // A card's login shell activates its own: conda's `activate base` in
+        // .zshrc, seeing CONDA_SHLVL=1 already, re-activates instead and
+        // crashes (IndexError in _replace_prefix_in_path), and the command
+        // Kanban typed into the pane is lost with it.
+        "CONDA_SHLVL", "CONDA_PREFIX", "CONDA_DEFAULT_ENV", "CONDA_PROMPT_MODIFIER",
+        "CONDA_PREFIX_1", "CONDA_PREFIX_2", "CONDA_PREFIX_3", "CONDA_PREFIX_4",
+        "CONDA_EXE", "CONDA_PYTHON_EXE", "_CE_CONDA", "_CE_M", "VIRTUAL_ENV", "VIRTUAL_ENV_PROMPT",
     ]
 
     /// The variables a card's session gets from the tmux session itself
