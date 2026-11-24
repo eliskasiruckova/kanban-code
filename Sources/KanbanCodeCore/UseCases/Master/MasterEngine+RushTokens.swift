@@ -83,7 +83,7 @@ extension MasterEngine {
                 prompt: nil,
                 images: [],
                 extraEnv: env,
-                skipPermissions: platform.skipPermissions(),
+                permissionLevel: link.permissionLevel ?? platform.defaultPermissionLevel(),
                 model: nil,
                 commandTemplate: settings?.commandTemplate(for: .claude, remote: false),
                 service: service

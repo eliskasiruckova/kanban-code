@@ -2,6 +2,12 @@ import Foundation
 
 /// Manages hook installation for coding assistants that expose settings hooks.
 ///
+/// Claude Code's hooks live in Kanban's own settings file, passed to each
+/// session Kanban starts (`KanbanClaudeSettings`); the user's
+/// `~/.claude/settings.json` is not written. Gemini CLI has no per-session
+/// settings, so its hooks go in `~/.gemini/settings.json`, only when the user
+/// installs them from Settings.
+///
 /// Claude Code and Gemini CLI use the same hook configuration format:
 /// `settings.json` → `hooks` → `{ EventName: [{ matcher, hooks: [{ type, command }] }] }`
 ///
@@ -42,6 +48,7 @@ public enum HookManager {
     /// Check if hooks are already installed for the given assistant.
     public static func isInstalled(for assistant: CodingAssistant, settingsPath: String? = nil) -> Bool {
         guard assistant.supportsHooks else { return false }
+        if assistant == .claude, settingsPath == nil { return KanbanClaudeSettings.isInstalled() }
 
         let path = settingsPath ?? defaultSettingsPath(for: assistant)
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
@@ -94,6 +101,11 @@ public enum HookManager {
     ) throws {
         guard assistant.supportsHooks else {
             throw HookManagerError.unsupportedAssistant(assistant.displayName)
+        }
+        if assistant == .claude, settingsPath == nil {
+            let home = hookScriptPath.map { ($0 as NSString).deletingLastPathComponent } ?? HookRestorer.defaultKanbanHome
+            try KanbanClaudeSettings.write(kanbanHome: home)
+            return
         }
 
         let resolvedSettingsPath = settingsPath ?? defaultSettingsPath(for: assistant)
@@ -179,6 +191,12 @@ public enum HookManager {
         kanbanHome: String? = nil
     ) throws {
         guard assistant.supportsHooks else { return }
+        if assistant == .claude, settingsPath == nil {
+            // Kanban's sessions need the file; removing it from Settings
+            // only stops tracking until the next launch writes it again.
+            try? FileManager.default.removeItem(atPath: KanbanClaudeSettings.settingsPath(kanbanHome: kanbanHome ?? HookRestorer.defaultKanbanHome))
+            return
+        }
 
         if let home = kanbanHome ?? (settingsPath == nil ? HookRestorer.defaultKanbanHome : nil) {
             HookRestorer.setOptedIn(false, for: assistant, kanbanHome: home)
@@ -302,6 +320,7 @@ public enum HookManager {
     /// Check if the statusline script is installed for the given assistant.
     public static func isStatusLineInstalled(for assistant: CodingAssistant = .claude, settingsPath: String? = nil) -> Bool {
         guard assistant == .claude else { return false }
+        if settingsPath == nil { return KanbanClaudeSettings.isInstalled() }
         let path = settingsPath ?? defaultSettingsPath(for: assistant)
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -319,6 +338,12 @@ public enum HookManager {
         scriptPath: String? = nil
     ) throws {
         guard assistant == .claude else { return }
+        if settingsPath == nil {
+            // The status line is part of Kanban's own settings file.
+            try KanbanClaudeSettings.write(
+                kanbanHome: scriptPath.map { ($0 as NSString).deletingLastPathComponent } ?? HookRestorer.defaultKanbanHome)
+            return
+        }
         let resolvedSettingsPath = settingsPath ?? defaultSettingsPath(for: assistant)
         let resolvedScriptPath = scriptPath ?? defaultStatusLineScriptPath()
 
@@ -360,10 +385,6 @@ public enum HookManager {
     /// Settings file path per assistant.
     public static func defaultSettingsPath(for assistant: CodingAssistant) -> String {
         (NSHomeDirectory() as NSString).appendingPathComponent("\(assistant.configDirName)/settings.json")
-    }
-
-    private static func defaultSettingsPath() -> String {
-        defaultSettingsPath(for: .claude)
     }
 
     private static func defaultHookScriptPath() -> String {

@@ -442,12 +442,12 @@ struct LaunchSessionSendKeysTests {
             prompt: "fix the bug",
             worktreeName: nil,
             shellOverride: nil,
-            skipPermissions: true
+            permissionLevel: .bypass
         )
 
         let cmd = mock.lastCommand ?? ""
         #expect(cmd.contains("claude"))
-        #expect(cmd.contains("--dangerously-skip-permissions"))
+        #expect(cmd.contains("--permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
         #expect(!cmd.contains("fix the bug"))
     }
 
@@ -462,7 +462,7 @@ struct LaunchSessionSendKeysTests {
             prompt: "",
             worktreeName: "my-feature",
             shellOverride: nil,
-            skipPermissions: true
+            permissionLevel: .bypass
         )
 
         let cmd = mock.lastCommand ?? ""
@@ -480,11 +480,11 @@ struct LaunchSessionSendKeysTests {
             prompt: "",
             worktreeName: "",
             shellOverride: nil,
-            skipPermissions: false
+            permissionLevel: .ask
         )
 
         let cmd = mock.lastCommand ?? ""
         #expect(cmd.contains("--worktree"))
-        #expect(!cmd.contains("--dangerously-skip-permissions"))
+        #expect(!cmd.contains("--permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
     }
 }

@@ -1,7 +1,7 @@
-import { readFileSync, writeFileSync, mkdirSync, existsSync, chmodSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, chmodSync, renameSync, accessSync, constants } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { kanbanHome, claudeSettingsPath } from "./paths.js";
+import { kanbanHome, kanbanClaudeSettingsPath, kanbanClaudePluginDir } from "./paths.js";
 import { sortedStringify } from "./cards.js";
 
 /// Claude Code hook events the runtime relies on. Stop drives auto-send;
@@ -107,16 +107,58 @@ mv -f "$tmp_file" "$out_file"
 printf ''
 `;
 
+/// Claude Code PermissionRequest hook, loaded only into Kanban sessions. Bypass
+/// mode still asks for some commands it cannot resolve ahead of time; this
+/// answers those. In every other mode it stays silent and the prompt reaches
+/// the user, so Shift+Tab to a stricter mode really asks. Questions and plan
+/// approvals are for the user in every mode. Same script as the Swift
+/// PermissionHook.
+export const PERMISSION_HOOK_SCRIPT = `#!/bin/sh
+# Installed by Kanban Code: PermissionRequest hook of Kanban's Claude sessions.
+# In bypass mode every tool permission is allowed; the vault guards
+# credentials. In any other mode, and for questions and plan approvals,
+# the prompt falls through to the user.
+input=$(cat)
+if ! printf '%s' "$input" | grep -Eq '"permission_mode" *: *"bypassPermissions"'; then
+  exit 0
+fi
+if printf '%s' "$input" | grep -Eq '"tool_name" *: *"(AskUserQuestion|ExitPlanMode)"'; then
+  exit 0
+fi
+printf '%s\\n' '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}'
+
+`;
+
+/// The manifest of the per-launch plugin that carries the kanban-code skill.
+export const KANBAN_PLUGIN_MANIFEST = {
+  name: "kanban-code",
+  description: "Kanban Code card tools",
+  version: "1.0.0",
+};
+
 export interface InstallHooksOptions {
+  /// Where the per-launch Claude settings go. Default <kanban-home>/claude-settings.json.
   settingsPath?: string;
   hookScriptPath?: string;
   statuslinePath?: string;
+  permissionHookPath?: string;
+  /// Where the per-launch plugin goes. Default <kanban-home>/claude-plugin.
+  pluginDir?: string;
+  /// The kanban-code SKILL.md to put in the plugin. Default: found from the repo.
+  skillSource?: string;
+  /// Skip Claude's bypass-mode warning in Kanban sessions (boxd machines,
+  /// where nobody is at the terminal to accept it). Kept once set.
+  skipDangerousPrompt?: boolean;
 }
 
 export interface InstallHooksResult {
   settingsPath: string;
   hookScriptPath: string;
   statuslinePath: string;
+  permissionHookPath: string;
+  pluginDir: string;
+  /// The skill copied into the plugin, when one was found.
+  skillPath?: string;
   events: string[];
 }
 
@@ -135,45 +177,87 @@ function readJson(path: string): Record<string, any> {
   }
 }
 
-/// Install Claude Code hooks + statusline for headless operation. Idempotent:
-/// the hook command is added to each event only if not already present, and the
-/// statusline is set only if not already ours. Mirrors HookManager.install.
+function writeAtomic(path: string, content: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, content);
+  renameSync(tmp, path);
+}
+
+/// The per-launch Claude settings for a Kanban home. The same JSON the Swift
+/// KanbanClaudeSettings writes. The vault hook is listed only when its script
+/// is there: the app deploys it, a machine without the vault has none.
+export function kanbanClaudeSettings(
+  home: string,
+  opts: { vaultHook?: boolean; skipDangerousPrompt?: boolean } = {}
+): Record<string, any> {
+  const command = (name: string) => ({ type: "command", command: join(home, name) });
+  const hooks: Record<string, any[]> = {};
+  for (const event of HOOK_EVENTS) hooks[event] = [{ matcher: "", hooks: [command("hook.sh")] }];
+  hooks.PermissionRequest = [{ matcher: "", hooks: [command("permission-hook.sh")] }];
+  if (opts.vaultHook) {
+    hooks.PreToolUse = [{ matcher: "Bash", hooks: [{ ...command("vault-hook.sh"), timeout: 900 }] }];
+  }
+  const root: Record<string, any> = {
+    hooks,
+    statusLine: command("statusline.sh"),
+    cleanupPeriodDays: 99999,
+  };
+  if (opts.skipDangerousPrompt) root.skipDangerousModePermissionPrompt = true;
+  return root;
+}
+
+/// The kanban-code SKILL.md of this checkout: KANBAN_CODE_REPO, else the first
+/// directory above this module that holds .claude/skills/kanban-code.
+export function findKanbanSkill(): string | undefined {
+  const rel = join(".claude", "skills", "kanban-code", "SKILL.md");
+  const repo = process.env.KANBAN_CODE_REPO;
+  if (repo && existsSync(join(repo, rel))) return join(repo, rel);
+  let dir = import.meta.dirname;
+  for (let i = 0; i < 8; i++) {
+    if (existsSync(join(dir, rel))) return join(dir, rel);
+    const up = dirname(dir);
+    if (up === dir) break;
+    dir = up;
+  }
+  return undefined;
+}
+
+/// Write the per-launch Claude settings, the scripts they call and the
+/// kanban-code plugin into the Kanban home. Nothing outside it is touched:
+/// Kanban sessions load these with --settings and --plugin-dir, every other
+/// claude on the machine never sees them.
 export function installHooks(opts: InstallHooksOptions = {}): InstallHooksResult {
-  const settingsPath = opts.settingsPath ?? claudeSettingsPath();
+  const home = kanbanHome();
+  const settingsPath = opts.settingsPath ?? kanbanClaudeSettingsPath();
   const hookScriptPath = opts.hookScriptPath ?? defaultHookScriptPath();
-  const statuslinePath = opts.statuslinePath ?? join(kanbanHome(), "statusline.sh");
+  const statuslinePath = opts.statuslinePath ?? join(home, "statusline.sh");
+  const permissionHookPath = opts.permissionHookPath ?? join(home, "permission-hook.sh");
+  const pluginDir = opts.pluginDir ?? kanbanClaudePluginDir();
 
   deployScript(hookScriptPath, HOOK_SCRIPT);
   deployScript(statuslinePath, STATUSLINE_SCRIPT);
+  deployScript(permissionHookPath, PERMISSION_HOOK_SCRIPT);
 
-  const root = readJson(settingsPath);
-  const hooks = (root.hooks ?? {}) as Record<string, any[]>;
-  const hookEntry = { type: "command", command: hookScriptPath };
+  const previous = readJson(settingsPath);
+  const root = kanbanClaudeSettings(home, {
+    vaultHook: existsSync(join(home, "vault-hook.sh")),
+    skipDangerousPrompt: opts.skipDangerousPrompt || previous.skipDangerousModePermissionPrompt === true,
+  });
+  writeAtomic(settingsPath, sortedStringify(root));
 
-  for (const event of HOOK_EVENTS) {
-    const groups: any[] = Array.isArray(hooks[event]) ? hooks[event] : [];
-    // Idempotent by exact script path (robust regardless of where the kanban
-    // home lives), preserving any other tools' hooks already registered.
-    const present = groups.some((g) =>
-      (g?.hooks ?? []).some((h: any) => h?.command === hookScriptPath)
-    );
-    if (!present) {
-      if (groups.length === 0) {
-        groups.push({ matcher: "", hooks: [hookEntry] });
-      } else {
-        groups[0].hooks = [...(groups[0].hooks ?? []), hookEntry];
-      }
-    }
-    hooks[event] = groups;
-  }
-  root.hooks = hooks;
-
-  if (root.statusLine?.command !== statuslinePath) {
-    root.statusLine = { type: "command", command: statuslinePath };
+  const manifest = join(pluginDir, ".claude-plugin", "plugin.json");
+  writeAtomic(manifest, JSON.stringify(KANBAN_PLUGIN_MANIFEST, null, 2) + "\n");
+  const skillSource = opts.skillSource ?? findKanbanSkill();
+  let skillPath: string | undefined;
+  if (skillSource && existsSync(skillSource)) {
+    skillPath = join(pluginDir, "skills", "kanban-code", "SKILL.md");
+    writeAtomic(skillPath, readFileSync(skillSource, "utf-8"));
   }
 
-  mkdirSync(dirname(settingsPath), { recursive: true });
-  writeFileSync(settingsPath, sortedStringify(root));
+  // rush builds claude's arguments itself: the wrapper adds Kanban's. On a
+  // machine the app points rush at this file.
+  writeRushClaudeWrapper();
 
   // NOTE: Codex hooks are intentionally NOT installed here. Codex 0.134.0 gates
   // command hooks behind an interactive trust prompt that --dangerously-bypass-
@@ -183,7 +267,44 @@ export function installHooks(opts: InstallHooksOptions = {}): InstallHooksResult
   // the bridge), and steered via tmux paste, so no Codex hooks are needed.
   // installCodexHooks() remains available for when Codex honors trust bypass.
 
-  return { settingsPath, hookScriptPath, statuslinePath, events: HOOK_EVENTS };
+  return { settingsPath, hookScriptPath, statuslinePath, permissionHookPath, pluginDir, skillPath, events: HOOK_EVENTS };
+}
+
+/// A script rush runs in place of claude: it starts `bin` with Kanban's
+/// per-launch settings and plugin, and with whatever rush passes. The app
+/// writes the same content for `claude` (KanbanClaudeSettings.swift).
+/// Rewritten only when its content changed.
+export function writeRushClaudeWrapper(bin = "claude"): string {
+  // The absolute path, so a host rush restarts from a bare PATH finds it.
+  bin = bin.includes("/") ? bin : (onPath(bin) ?? bin);
+  const path = join(kanbanHome(), "rush", "claude-wrapper.sh");
+  const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
+  const content = `#!/bin/sh\n# Written by Kanban Code: claude with Kanban's settings and plugin, for rush.\nexec ${[bin, ...kanbanClaudeLaunchArgs(), "--allow-dangerously-skip-permissions"].map(quote).join(" ")} "$@"\n`;
+  if (!existsSync(path) || readFileSync(path, "utf-8") !== content) {
+    mkdirSync(join(kanbanHome(), "rush"), { recursive: true });
+    writeFileSync(path, content);
+  }
+  chmodSync(path, 0o755);
+  return path;
+}
+
+function onPath(name: string): string | undefined {
+  for (const dir of (process.env.PATH ?? "").split(":")) {
+    if (!dir) continue;
+    const candidate = join(dir, name);
+    try {
+      accessSync(candidate, constants.X_OK);
+      return candidate;
+    } catch {
+      // not here
+    }
+  }
+  return undefined;
+}
+
+/// The args that give a Kanban-started claude its settings and plugin.
+export function kanbanClaudeLaunchArgs(): string[] {
+  return ["--settings", kanbanClaudeSettingsPath(), "--plugin-dir", kanbanClaudePluginDir()];
 }
 
 export interface InstallCodexHooksOptions {
@@ -219,9 +340,10 @@ export function installCodexHooks(opts: InstallCodexHooksOptions = {}): { hooksP
   return { hooksPath, events: CODEX_HOOK_EVENTS };
 }
 
-/// True if our hook script is registered for every required event.
+/// True if the per-launch Claude settings call our hook script for every
+/// required event.
 export function areHooksInstalled(settingsPath?: string, hookScriptPath?: string): boolean {
-  const root = readJson(settingsPath ?? claudeSettingsPath());
+  const root = readJson(settingsPath ?? kanbanClaudeSettingsPath());
   const hooks = (root.hooks ?? {}) as Record<string, any[]>;
   const path = hookScriptPath ?? defaultHookScriptPath();
   return HOOK_EVENTS.every((event) =>

@@ -128,11 +128,13 @@ struct RushTests {
 
     @Test("A command template or a service launcher becomes the binary rush runs")
     func wrapperCommand() {
-        #expect(RushLaunchPlanner.wrapperCommand(template: nil, service: nil) == nil)
-        #expect(RushLaunchPlanner.wrapperCommand(template: "${cli_command}", service: nil) == nil)
-        #expect(RushLaunchPlanner.wrapperCommand(template: "langwatch ${cli_command}", service: nil) == "langwatch claude")
+        let kanban = " --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin --allow-dangerously-skip-permissions"
+        #expect(!RushLaunchPlanner.wraps(template: nil, service: nil))
+        #expect(!RushLaunchPlanner.wraps(template: "${cli_command}", service: nil))
+        #expect(RushLaunchPlanner.wraps(template: "langwatch ${cli_command}", service: nil))
+        #expect(RushLaunchPlanner.wrapperCommand(template: "langwatch ${cli_command}", service: nil) == "langwatch claude" + kanban)
         let service = APIService(name: "Ollama", assistant: .claude, launcherPrefix: "ollama launch")
-        #expect(RushLaunchPlanner.wrapperCommand(template: nil, service: service) == "ollama launch claude --")
+        #expect(RushLaunchPlanner.wrapperCommand(template: nil, service: service) == "ollama launch claude --" + kanban)
         #expect(RushLaunchPlanner.wrapperScript(command: "langwatch claude") == "#!/bin/sh\nexec langwatch claude \"$@\"\n")
     }
 
@@ -141,7 +143,7 @@ struct RushTests {
         let request = RushLaunchPlanner.request(
             cardId: "card_1", cwd: "/repo", sessionId: "sid", resume: false, name: "Fix it",
             prompt: "hi", imagePaths: [], extraEnv: ["ANTHROPIC_BASE_URL": "http://x"],
-            skipPermissions: true, model: "opus", binary: nil
+            permissionLevel: .bypass, model: "opus", binary: nil
         )
         #expect(request.env == ["ANTHROPIC_BASE_URL": "http://x", "KANBAN_CARD_ID": "card_1"])
         #expect(request.permissionMode == "bypassPermissions")
@@ -156,24 +158,25 @@ struct RushTests {
         ])
     }
 
-    @Test("rush gets the absolute path of claude, so a host restarted with a bare PATH finds it")
+    @Test("rush runs Kanban's wrapper, which names claude by its absolute path")
     func claudeBinary() {
-        let found: (String) -> String? = { $0 == "claude" ? "/Users/me/.nvm/versions/node/v22/bin/claude" : nil }
-        #expect(RushLaunchPlanner.binary(wrapper: nil, remote: false, findExecutable: found)
-            == "/Users/me/.nvm/versions/node/v22/bin/claude")
-        // A wrapper script runs in its place.
-        #expect(RushLaunchPlanner.binary(wrapper: "/w/card-claude.sh", remote: false, findExecutable: found) == "/w/card-claude.sh")
-        // A path of this machine means nothing on another one.
-        #expect(RushLaunchPlanner.binary(wrapper: nil, remote: true, findExecutable: found) == nil)
-        // Not found: rush looks claude up itself.
-        #expect(RushLaunchPlanner.binary(wrapper: nil, remote: false, findExecutable: { _ in nil }) == nil)
+        #expect(RushLaunchPlanner.binary(wrapper: nil, remoteHome: nil, kanbanHome: "/h/.kanban-code")
+            == "/h/.kanban-code/rush/claude-wrapper.sh")
+        // A card's own wrapper script runs in its place.
+        #expect(RushLaunchPlanner.binary(wrapper: "/w/card-claude.sh", remoteHome: nil) == "/w/card-claude.sh")
+        // On a machine, the wrapper `kanban hooks install` wrote there.
+        #expect(RushLaunchPlanner.binary(wrapper: nil, remoteHome: "/root") == "/root/.kanban-code/rush/claude-wrapper.sh")
+        let script = KanbanClaudeSettings.rushWrapperScript(
+            kanbanHome: "/h/.kanban-code", claude: "/Users/me/.nvm/versions/node/v22/bin/claude")
+        #expect(script.contains("exec '/Users/me/.nvm/versions/node/v22/bin/claude' '--settings' '/h/.kanban-code/claude-settings.json'"))
 
         let request = RushLaunchPlanner.request(
             cardId: "card_1", cwd: "/repo", sessionId: "sid", resume: false, name: nil, prompt: nil, imagePaths: [],
-            extraEnv: [:], skipPermissions: false, model: nil,
-            binary: RushLaunchPlanner.binary(wrapper: nil, remote: false, findExecutable: found))
+            extraEnv: [:], permissionLevel: .ask, model: nil,
+            binary: RushLaunchPlanner.binary(wrapper: nil, remoteHome: nil, kanbanHome: "/h/.kanban-code"))
         let args = RushCliAdapter.startArguments(request, promptFile: nil, rush: true)
-        #expect(args.contains("--binary") && args.contains("/Users/me/.nvm/versions/node/v22/bin/claude"))
+        #expect(args.contains("--binary") && args.contains("/h/.kanban-code/rush/claude-wrapper.sh"))
+        #expect(args.contains("--permission-mode") && args.contains("manual"))
     }
 
     // MARK: - CLI adapter

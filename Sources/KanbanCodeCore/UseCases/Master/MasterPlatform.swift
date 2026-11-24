@@ -70,8 +70,9 @@ public struct MasterPlatform: Sendable {
     public var remoteMachineChoice: @MainActor @Sendable (_ machine: String?, _ projectPath: String) -> (runRemotely: Bool, machine: BoxdMachineChoice?) = { _, _ in (false, nil) }
     /// The assistant a remote task uses when the request names none.
     public var defaultAssistant: @MainActor @Sendable () -> CodingAssistant = { .claude }
-    /// The "Skip permissions" choice for launches the remote API starts.
-    public var skipPermissions: @MainActor @Sendable () -> Bool = { true }
+    /// The permission level a card starts at when neither the launch nor
+    /// the card chose one.
+    public var defaultPermissionLevel: @MainActor @Sendable () -> PermissionLevel = { .default }
     /// The command a remote terminal viewer runs for a session, when the
     /// platform has its own; nil for `rush open <id>` or
     /// `tmux attach`.

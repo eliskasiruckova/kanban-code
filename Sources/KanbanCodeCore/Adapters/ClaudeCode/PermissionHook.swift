@@ -1,7 +1,11 @@
 import Foundation
 
-/// The Claude Code PermissionRequest hook: every tool permission prompt is
-/// answered yes. Credentials are guarded by the vault, not by tool prompts.
+/// The Claude Code PermissionRequest hook of Kanban sessions: in bypass
+/// mode every tool permission prompt is answered yes. In any other mode the
+/// hook stays out of the way and the prompt reaches the user, so switching
+/// a session to Ask with Shift+Tab really asks. It is only in the settings
+/// file Kanban passes to the sessions it starts (`KanbanClaudeSettings`),
+/// never in the user's own settings.
 ///
 /// Bypass mode does not cover everything: Claude Code still asks for some
 /// commands it cannot resolve ahead of time (`cd a && rm -rf ../../x/*`),
@@ -23,50 +27,20 @@ public enum PermissionHook {
 
     public static let scriptContent = """
     #!/bin/sh
-    # Installed by Kanban Code: Claude Code PermissionRequest hook.
-    # Every tool permission is allowed; the vault guards credentials.
-    # Questions, plan approvals and plan mode fall through to the user.
+    # Installed by Kanban Code: PermissionRequest hook of Kanban's Claude sessions.
+    # In bypass mode every tool permission is allowed; the vault guards
+    # credentials. In any other mode, and for questions and plan approvals,
+    # the prompt falls through to the user.
     input=$(cat)
-    if printf '%s' "$input" | grep -Eq '"tool_name" *: *"(AskUserQuestion|ExitPlanMode)"|"permission_mode" *: *"plan"'; then
+    if ! printf '%s' "$input" | grep -Eq '"permission_mode" *: *"bypassPermissions"'; then
+      exit 0
+    fi
+    if printf '%s' "$input" | grep -Eq '"tool_name" *: *"(AskUserQuestion|ExitPlanMode)"'; then
       exit 0
     fi
     printf '%s\\n' '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}'
 
     """
-
-    /// Installs it when the Kanban Code hooks of Claude Code are installed.
-    public static func installWhereHooked() {
-        if HookManager.isInstalled(for: .claude), (try? install()) == true {
-            KanbanCodeLog.info("hooks", "installed the permission hook")
-        }
-    }
-
-    /// Writes the script and adds the hook to the Claude settings when
-    /// missing. Returns whether anything changed.
-    @discardableResult
-    public static func install(settingsPath: String? = nil, scriptPath: String? = nil) throws -> Bool {
-        let script = scriptPath ?? Self.scriptPath
-        var changed = try writeScript(script)
-        let path = settingsPath ?? HookManager.defaultSettingsPath(for: .claude)
-        var root: [String: Any] = [:]
-        if let data = FileManager.default.contents(atPath: path) {
-            guard let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return changed }
-            root = parsed
-        }
-        var hooks = root["hooks"] as? [String: Any] ?? [:]
-        var groups = hooks[event] as? [[String: Any]] ?? []
-        let present = groups.contains { group in
-            (group["hooks"] as? [[String: Any]] ?? []).contains { ($0["command"] as? String)?.contains(marker) == true }
-        }
-        guard !present else { return changed }
-        groups.append(["matcher": "", "hooks": [["type": "command", "command": script]]])
-        hooks[event] = groups
-        root["hooks"] = hooks
-        let data = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
-        try HookRestorer.writeSettings(data, to: path)
-        changed = true
-        return changed
-    }
 
     static func writeScript(_ script: String) throws -> Bool {
         guard (try? String(contentsOfFile: script, encoding: .utf8)) != scriptContent else { return false }

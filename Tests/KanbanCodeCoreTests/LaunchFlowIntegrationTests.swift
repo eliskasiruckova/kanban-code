@@ -73,7 +73,7 @@ struct LaunchFlowIntegrationTests {
             shellOverride: nil,
             extraEnv: [:],
             commandOverride: "echo 'test-launch'",
-            skipPermissions: false
+            permissionLevel: .ask
         )
 
         #expect(returned == sessionName)
@@ -103,7 +103,7 @@ struct LaunchFlowIntegrationTests {
             shellOverride: nil,
             extraEnv: [:],
             commandOverride: "echo 'fresh-launch'",
-            skipPermissions: false
+            permissionLevel: .ask
         )
 
         #expect(returned == sessionName)
@@ -121,12 +121,12 @@ struct LaunchFlowIntegrationTests {
         let returned1 = try await launcher.launch(
             sessionName: name1, projectPath: "/tmp", prompt: "task 1",
             worktreeName: nil, shellOverride: nil, extraEnv: [:],
-            commandOverride: "echo 'card1'", skipPermissions: false
+            commandOverride: "echo 'card1'", permissionLevel: .ask
         )
         let returned2 = try await launcher.launch(
             sessionName: name2, projectPath: "/tmp", prompt: "task 2",
             worktreeName: nil, shellOverride: nil, extraEnv: [:],
-            commandOverride: "echo 'card2'", skipPermissions: false
+            commandOverride: "echo 'card2'", permissionLevel: .ask
         )
 
         #expect(returned1 != returned2)
@@ -163,7 +163,7 @@ struct LaunchFlowIntegrationTests {
         let _ = try await launcher.launch(
             sessionName: tmuxName, projectPath: "/tmp", prompt: "test",
             worktreeName: nil, shellOverride: nil, extraEnv: [:],
-            commandOverride: "echo 'running'", skipPermissions: false
+            commandOverride: "echo 'running'", permissionLevel: .ask
         )
 
         // Step 3: launchTmuxReady — clears isLaunching, shows terminal

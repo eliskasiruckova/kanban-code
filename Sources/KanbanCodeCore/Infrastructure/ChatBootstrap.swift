@@ -2,8 +2,10 @@ import Foundation
 
 /// One-shot, idempotent bootstrap for the chat channels feature:
 ///   1. Ensures `~/.kanban-code/channels/` exists.
-///   2. Ensures the kanban-code skill is symlinked into `~/.claude/skills/kanban-code`
-///      so newly-launched Claude sessions pick it up.
+///   2. Writes the settings and plugin folder Kanban's Claude sessions are
+///      started with (`KanbanClaudeSettings`), the plugin carrying the
+///      kanban-code skill. Nothing goes in `~/.claude`, so only sessions
+///      Kanban starts get the skill.
 ///
 /// Called on app launch. Side-effects are all best-effort — failures are logged,
 /// not fatal.
@@ -11,7 +13,7 @@ public enum ChatBootstrap {
 
     public static func run(repoRoot: String? = nil) {
         ensureChannelsDir()
-        ensureSkillSymlink(repoRoot: repoRoot)
+        ensureKanbanClaudeSettings(repoRoot: repoRoot)
     }
 
     private static func ensureChannelsDir() {
@@ -27,38 +29,13 @@ public enum ChatBootstrap {
         }
     }
 
-    private static func ensureSkillSymlink(repoRoot: String?) {
-        let fm = FileManager.default
-        let home = NSHomeDirectory()
-        let skillsDir = (home as NSString).appendingPathComponent(".claude/skills")
-        let link = (skillsDir as NSString).appendingPathComponent("kanban-code")
-
-        // If the link already resolves to a readable SKILL.md we're done.
-        if fm.fileExists(atPath: (link as NSString).appendingPathComponent("SKILL.md")) {
-            return
-        }
-
-        // Find source. Priority:
-        //   1. Explicit argument.
-        //   2. Env var KANBAN_CODE_REPO.
-        //   3. Walk up from bundle path looking for Package.swift.
-        let src = locateRepoRoot(override: repoRoot)
-            .map { (($0 as NSString).appendingPathComponent(".claude/skills/kanban-code")) }
-
-        guard let src, fm.fileExists(atPath: src) else {
-            KanbanCodeLog.info("bootstrap", "kanban-code skill source not found; skipping symlink")
-            return
-        }
-
+    private static func ensureKanbanClaudeSettings(repoRoot: String?) {
+        let skill = locateRepoRoot(override: repoRoot)
+            .map { ($0 as NSString).appendingPathComponent(".claude/skills/kanban-code") }
         do {
-            try fm.createDirectory(atPath: skillsDir, withIntermediateDirectories: true)
-            if fm.fileExists(atPath: link) {
-                try fm.removeItem(atPath: link)
-            }
-            try fm.createSymbolicLink(atPath: link, withDestinationPath: src)
-            KanbanCodeLog.info("bootstrap", "Linked kanban-code skill → \(src)")
+            try KanbanClaudeSettings.write(skillSource: skill)
         } catch {
-            KanbanCodeLog.warn("bootstrap", "ensureSkillSymlink failed: \(error)")
+            KanbanCodeLog.warn("bootstrap", "could not write the Kanban Claude settings: \(error)")
         }
     }
 

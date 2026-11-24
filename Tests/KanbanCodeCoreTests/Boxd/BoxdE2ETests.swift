@@ -107,7 +107,7 @@ struct BoxdE2ETests {
                 worktreeName: nil,
                 shellOverride: nil,
                 extraEnv: preparation.extraEnv,
-                skipPermissions: true,
+                permissionLevel: .bypass,
                 assistant: .claude
             )
             #expect(created == sessionName)

@@ -18,7 +18,7 @@ public final class LaunchSession: SessionLauncher, @unchecked Sendable {
         extraEnv: [String: String] = [:],
         commandOverride: String? = nil,
         commandTemplate: String? = nil,
-        skipPermissions: Bool = false,
+        permissionLevel: PermissionLevel = .ask,
         preamble: String? = nil,
         assistant: CodingAssistant = .claude,
         service: APIService? = nil,
@@ -32,7 +32,7 @@ public final class LaunchSession: SessionLauncher, @unchecked Sendable {
         } else {
             // Build the CLI command (prompt is sent via send-keys after assistant is ready)
             var built = assistant.launchCommand(
-                skipPermissions: skipPermissions,
+                permissionLevel: permissionLevel,
                 worktreeName: worktreeName,
                 service: service,
                 modelOverride: modelOverride
@@ -73,7 +73,7 @@ public final class LaunchSession: SessionLauncher, @unchecked Sendable {
         extraEnv: [String: String] = [:],
         commandOverride: String? = nil,
         commandTemplate: String? = nil,
-        skipPermissions: Bool = false,
+        permissionLevel: PermissionLevel = .ask,
         preamble: String? = nil,
         assistant: CodingAssistant = .claude,
         service: APIService? = nil,
@@ -93,7 +93,7 @@ public final class LaunchSession: SessionLauncher, @unchecked Sendable {
         } else {
             var built = assistant.resumeCommand(
                 sessionId: sessionId,
-                skipPermissions: skipPermissions,
+                permissionLevel: permissionLevel,
                 service: service,
                 modelOverride: modelOverride
             )

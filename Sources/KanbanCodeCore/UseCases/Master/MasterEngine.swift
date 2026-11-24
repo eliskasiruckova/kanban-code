@@ -117,7 +117,7 @@ public final class MasterEngine {
         projectPath: String,
         worktreeName: String?,
         runRemotely: Bool = true,
-        skipPermissions: Bool = true,
+        permissionLevel: PermissionLevel? = nil,
         commandOverride: String? = nil,
         images: [ImageAttachment] = [],
         assistant: CodingAssistant = .claude,
@@ -158,6 +158,7 @@ public final class MasterEngine {
         store.dispatch(.launchCard(cardId: cardId, prompt: prompt, projectPath: projectPath, worktreeName: worktreeName, runRemotely: runRemotely, commandOverride: commandOverride))
         if keepSelection { store.dispatch(.selectCard(cardId: previouslySelectedCardId)) }
         let effectiveModelOverride = modelOverride ?? store.state.links[cardId]?.modelOverride
+        let level = resolvePermissionLevel(cardId: cardId, chosen: permissionLevel)
         // The reducer computed the unique tmux name and stored it in the link.
         let predictedTmuxName = store.state.links[cardId]?.tmuxLink?.sessionName ?? cardId
         KanbanCodeLog.info("launch", "Starting launch for card=\(cardId.prefix(12)) tmux=\(predictedTmuxName) project=\(projectPath)")
@@ -251,7 +252,7 @@ public final class MasterEngine {
                         prompt: prompt,
                         images: images,
                         extraEnv: serviceExtraEnv,
-                        skipPermissions: skipPermissions,
+                        permissionLevel: level,
                         model: effectiveModelOverride,
                         commandTemplate: commandTemplate,
                         service: resolvedService,
@@ -279,11 +280,12 @@ public final class MasterEngine {
                         prompt: prompt,
                         images: images,
                         extraEnv: serviceExtraEnv,
-                        skipPermissions: skipPermissions,
+                        permissionLevel: level,
                         model: effectiveModelOverride,
                         commandTemplate: nil,
                         service: resolvedService,
                         rush: machineRush,
+                        remoteHome: preparation.remoteHome,
                         human: humanPrompt
                     )
                     await boxdSupervisor?.assignSession(name, to: preparation.machineName)
@@ -345,7 +347,7 @@ public final class MasterEngine {
                     extraEnv: serviceExtraEnv,
                     commandOverride: commandOverride,
                     commandTemplate: commandTemplate,
-                    skipPermissions: skipPermissions,
+                    permissionLevel: level,
                     preamble: preamble,
                     assistant: assistant,
                     service: resolvedService,
@@ -644,6 +646,16 @@ public final class MasterEngine {
         "printf '\\e[2mSyncing files...\\e[0m' && mutagen sync flush --label-selector kanban=true 2>/dev/null; printf '\\e[2mRemote: %s\\e[0m\\n' \"$(ssh -o ConnectTimeout=5 \(host) uname -snr 2>/dev/null || echo 'unavailable')\""
     }
 
+    /// The level a launch or resume starts at: the one chosen for it, else
+    /// the card's, else the default. A chosen level is kept on the card.
+    func resolvePermissionLevel(cardId: String, chosen: PermissionLevel?) -> PermissionLevel {
+        if let chosen {
+            store.dispatch(.setCardPermissionLevel(cardId: cardId, level: chosen))
+            return chosen
+        }
+        return store.state.links[cardId]?.permissionLevel ?? platform.defaultPermissionLevel()
+    }
+
     // MARK: - Resume
 
     /// Starts a card's session again from its conversation, here or on a
@@ -652,7 +664,7 @@ public final class MasterEngine {
     public func resume(
         cardId: String,
         runRemotely: Bool,
-        skipPermissions: Bool = true,
+        permissionLevel: PermissionLevel? = nil,
         commandOverride: String?,
         assistant: CodingAssistant = .claude,
         serviceIdOverride: String? = nil,
@@ -694,6 +706,7 @@ public final class MasterEngine {
             return true
         }
         let effectiveModelOverride = modelOverride ?? card.link.modelOverride
+        let level = resolvePermissionLevel(cardId: cardId, chosen: permissionLevel)
         let sessionId = card.link.sessionLink?.sessionId ?? card.link.id
         // For worktree cards, cd into the worktree — that's where Claude stored the session data.
         let projectPath: String
@@ -928,7 +941,7 @@ public final class MasterEngine {
                         prompt: nil,
                         images: [],
                         extraEnv: serviceExtraEnv,
-                        skipPermissions: skipPermissions,
+                        permissionLevel: level,
                         model: effectiveModelOverride,
                         commandTemplate: commandTemplate,
                         service: resolvedService
@@ -952,11 +965,12 @@ public final class MasterEngine {
                         prompt: nil,
                         images: [],
                         extraEnv: serviceExtraEnv,
-                        skipPermissions: skipPermissions,
+                        permissionLevel: level,
                         model: effectiveModelOverride,
                         commandTemplate: nil,
                         service: resolvedService,
-                        rush: machineRush
+                        rush: machineRush,
+                        remoteHome: preparation.remoteHome
                     )
                     await boxdSupervisor?.assignSession(name, to: preparation.machineName)
                     platform.markRemoteSessionReady(name, preparation.machineName)
@@ -971,7 +985,7 @@ public final class MasterEngine {
                     extraEnv: serviceExtraEnv,
                     commandOverride: commandOverride,
                     commandTemplate: commandTemplate,
-                    skipPermissions: skipPermissions,
+                    permissionLevel: level,
                     preamble: preamble,
                     assistant: assistant,
                     service: resolvedService,
@@ -1051,7 +1065,7 @@ public final class MasterEngine {
             return nil
         }
         let template = settings?.commandTemplate(for: assistant, remote: true)
-        guard RushLaunchPlanner.wrapperCommand(template: template, service: service) == nil else {
+        guard !RushLaunchPlanner.wraps(template: template, service: service) else {
             KanbanCodeLog.info("rush", "Running on tmux on \(machineName): the command template or API service wraps claude")
             return nil
         }
@@ -1094,11 +1108,12 @@ public final class MasterEngine {
         prompt: String?,
         images: [ImageAttachment],
         extraEnv: [String: String],
-        skipPermissions: Bool,
+        permissionLevel: PermissionLevel,
         model: String?,
         commandTemplate: String?,
         service: APIService?,
         rush: RushCliAdapter? = nil,
+        remoteHome: String? = nil,
         human: Bool = false
     ) async throws -> String {
         let imagePaths = images.compactMap { image -> String? in
@@ -1107,10 +1122,13 @@ public final class MasterEngine {
             return try? copy.saveToTemp()
         }
         let adapter = rush ?? tmux.rush
-        let wrapper = try RushLaunchPlanner.wrapperCommand(template: commandTemplate, service: service)
-            .map { try Self.writeRushWrapper(cardId: cardId, command: $0) }
-        let binary = RushLaunchPlanner.binary(
-            wrapper: wrapper, remote: adapter.isRemote, findExecutable: ShellCommand.findExecutable)
+        // The shared wrapper adds Kanban's arguments; a template or service
+        // that wraps the CLI gets a wrapper of the card's own.
+        let wrapper = try RushLaunchPlanner.wraps(template: commandTemplate, service: service)
+            ? Self.writeRushWrapper(cardId: cardId, command: RushLaunchPlanner.wrapperCommand(template: commandTemplate, service: service))
+            : nil
+        if wrapper == nil, !adapter.isRemote { try KanbanClaudeSettings.write() }
+        let binary = RushLaunchPlanner.binary(wrapper: wrapper, remoteHome: adapter.isRemote ? remoteHome : nil)
         let request = RushLaunchPlanner.request(
             cardId: cardId,
             cwd: cwd,
@@ -1121,7 +1139,7 @@ public final class MasterEngine {
             prompt: prompt,
             imagePaths: imagePaths,
             extraEnv: extraEnv,
-            skipPermissions: skipPermissions,
+            permissionLevel: permissionLevel,
             model: model ?? service?.modelFlag,
             binary: binary
         )

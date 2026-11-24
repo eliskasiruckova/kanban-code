@@ -12,8 +12,8 @@ struct NewTaskDialog: View {
     var enabledAssistants: [CodingAssistant] = CodingAssistant.allCases
     /// (prompt, projectPath, title, startImmediately, images) — creates task without an assistant set
     var onCreate: (String, String?, String?, Bool, [ImageAttachment]) -> Void = { _, _, _, _, _ in }
-    /// (prompt, projectPath, title, createWorktree, runRemotely, skipPermissions, commandOverride, images, assistant, apiServiceId) — creates and launches directly (skips LaunchConfirmation)
-    var onCreateAndLaunch: (String, String?, String?, Bool, Bool, Bool, String?, [ImageAttachment], CodingAssistant, String?) -> Void = { _, _, _, _, _, _, _, _, _, _ in }
+    /// (prompt, projectPath, title, createWorktree, runRemotely, permissionLevel, commandOverride, images, assistant, apiServiceId) — creates and launches directly (skips LaunchConfirmation)
+    var onCreateAndLaunch: (String, String?, String?, Bool, Bool, PermissionLevel, String?, [ImageAttachment], CodingAssistant, String?) -> Void = { _, _, _, _, _, _, _, _, _, _ in }
     /// Boxd machine the user picked. Called just before `onCreateAndLaunch`
     /// when the launch runs on boxd.
     var onMachineChoice: (BoxdMachineChoice) -> Void = { _ in }
@@ -41,7 +41,7 @@ struct NewTaskDialog: View {
     @State private var createWorktree = true
     @State private var runRemotely = true
     @State private var machineChoice: BoxdMachineChoice = .newMachine
-    @AppStorage("dangerouslySkipPermissions") private var dangerouslySkipPermissions = true
+    @State private var permissionLevel = ContentView.defaultPermissionLevel
     @AppStorage("lastSelectedProjectPath") private var lastSelectedProjectPath = ""
 
     private static let customPathSentinel = "__custom__"
@@ -150,8 +150,13 @@ struct NewTaskDialog: View {
 
                     remoteSection
 
-                    Toggle("Dangerously skip permissions", isOn: $dangerouslySkipPermissions)
-                        .font(.app(.callout))
+                    Picker("Permissions", selection: $permissionLevel) {
+                        ForEach(PermissionLevel.allCases, id: \.self) { level in
+                            Text(level.displayName).tag(level)
+                        }
+                    }
+                    .font(.app(.callout))
+                    .help("Where the session starts. Inside it, Shift+Tab switches between all four levels.")
                 }
 
                 // Editable command
@@ -244,7 +249,7 @@ struct NewTaskDialog: View {
             applyProjectDefaults()
             if !commandEdited { command = commandPreview }
         }
-        .onChange(of: dangerouslySkipPermissions) {
+        .onChange(of: permissionLevel) {
             if !commandEdited { command = commandPreview }
         }
         .onChange(of: selectedAssistantRaw) {
@@ -356,7 +361,7 @@ struct NewTaskDialog: View {
                 titleOrNil,
                 createWorktree && isGitRepo && selectedAssistant.supportsWorktree,
                 effectiveRunRemotely,
-                dangerouslySkipPermissions,
+                permissionLevel,
                 commandEdited ? command : nil,
                 images,
                 selectedAssistant,
@@ -440,7 +445,7 @@ struct NewTaskDialog: View {
 
         let service = selectedServiceId.flatMap { id in apiServices.first { $0.id == id } }
         let launchCmd = selectedAssistant.launchCommand(
-            skipPermissions: dangerouslySkipPermissions,
+            permissionLevel: permissionLevel,
             worktreeName: worktreeName,
             service: service
         )

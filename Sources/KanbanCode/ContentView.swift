@@ -908,8 +908,8 @@ struct ContentView: View {
                     onCreate: { prompt, projectPath, title, startImmediately, images in
                         createManualTask(prompt: prompt, projectPath: projectPath, title: title, startImmediately: startImmediately, images: images)
                     },
-                    onCreateAndLaunch: { prompt, projectPath, title, createWorktree, runRemotely, skipPermissions, commandOverride, images, assistant, apiServiceId in
-                        createManualTaskAndLaunch(prompt: prompt, projectPath: projectPath, title: title, createWorktree: createWorktree, runRemotely: runRemotely, skipPermissions: skipPermissions, commandOverride: commandOverride, images: images, assistant: assistant, apiServiceId: apiServiceId)
+                    onCreateAndLaunch: { prompt, projectPath, title, createWorktree, runRemotely, permissionLevel, commandOverride, images, assistant, apiServiceId in
+                        createManualTaskAndLaunch(prompt: prompt, projectPath: projectPath, title: title, createWorktree: createWorktree, runRemotely: runRemotely, permissionLevel: permissionLevel, commandOverride: commandOverride, images: images, assistant: assistant, apiServiceId: apiServiceId)
                     },
                     onMachineChoice: { pendingMachineChoice = $0 }
                 )
@@ -954,21 +954,22 @@ struct ContentView: View {
                     assistant: config.assistant,
                     initialServiceId: config.apiServiceId,
                     modelOverride: config.modelOverride,
+                    permissionLevel: config.isResume ? store.state.links[config.cardId]?.permissionLevel : nil,
                     isPresented: Binding(
                         get: { launchConfig != nil },
                         set: { if !$0 { launchConfig = nil } }
                     ),
-                    onLaunch: { editedPrompt, createWorktree, worktreeBranch, runRemotely, skipPermissions, commandOverride, images, selectedServiceId in
+                    onLaunch: { editedPrompt, createWorktree, worktreeBranch, runRemotely, permissionLevel, commandOverride, images, selectedServiceId in
                         let machineChoice = pendingMachineChoice
                         pendingMachineChoice = nil
                         if config.isResume, let target = engine.movePick(
                             forForeignCard: config.cardId, runRemotely: runRemotely, machineChoice: machineChoice) {
                             engine.moveCardReporting(config.cardId, to: target)
                         } else if config.isResume {
-                            executeResume(cardId: config.cardId, runRemotely: runRemotely, skipPermissions: skipPermissions, commandOverride: commandOverride, assistant: config.assistant, serviceIdOverride: selectedServiceId, modelOverride: config.modelOverride, machineChoice: machineChoice)
+                            executeResume(cardId: config.cardId, runRemotely: runRemotely, permissionLevel: permissionLevel, commandOverride: commandOverride, assistant: config.assistant, serviceIdOverride: selectedServiceId, modelOverride: config.modelOverride, machineChoice: machineChoice)
                         } else {
                             let wtName: String? = createWorktree ? (worktreeBranch ?? config.worktreeName ?? "") : nil
-                            executeLaunch(cardId: config.cardId, prompt: editedPrompt, projectPath: config.projectPath, worktreeName: wtName, runRemotely: runRemotely, skipPermissions: skipPermissions, commandOverride: commandOverride, images: images, assistant: config.assistant, serviceIdOverride: selectedServiceId, modelOverride: config.modelOverride, machineChoice: machineChoice)
+                            executeLaunch(cardId: config.cardId, prompt: editedPrompt, projectPath: config.projectPath, worktreeName: wtName, runRemotely: runRemotely, permissionLevel: permissionLevel, commandOverride: commandOverride, images: images, assistant: config.assistant, serviceIdOverride: selectedServiceId, modelOverride: config.modelOverride, machineChoice: machineChoice)
                         }
                     },
                     onMachineChoice: { pendingMachineChoice = $0 },
@@ -1429,8 +1430,6 @@ struct ContentView: View {
                 if HookManager.refreshHookScript() {
                     KanbanCodeLog.info("hooks", "hook script refreshed to current release")
                 }
-                VaultHook.installWhereHooked()
-                PermissionHook.installWhereHooked()
                 systemTray.setup(store: store)
                 await store.loadSettingsAndCache()
                 // Remote cards route their tmux names to their machines before
@@ -2501,7 +2500,7 @@ struct ContentView: View {
         if let sessionId = card.link.sessionLink?.sessionId {
             cmd += card.link.effectiveAssistant.resumeCommand(
                 sessionId: sessionId,
-                skipPermissions: false,
+                permissionLevel: card.link.permissionLevel ?? ContentView.defaultPermissionLevel,
                 modelOverride: card.link.modelOverride
             )
         }
@@ -2958,7 +2957,7 @@ struct ContentView: View {
         }
     }
 
-    private func createManualTaskAndLaunch(prompt: String, projectPath: String?, title: String? = nil, createWorktree: Bool, runRemotely: Bool, skipPermissions: Bool = true, commandOverride: String? = nil, images: [ImageAttachment] = [], assistant: CodingAssistant = .claude, apiServiceId: String? = nil) {
+    private func createManualTaskAndLaunch(prompt: String, projectPath: String?, title: String? = nil, createWorktree: Bool, runRemotely: Bool, permissionLevel: PermissionLevel? = nil, commandOverride: String? = nil, images: [ImageAttachment] = [], assistant: CodingAssistant = .claude, apiServiceId: String? = nil) {
         let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let name: String
         if let title, !title.isEmpty {
@@ -2994,7 +2993,7 @@ struct ContentView: View {
             let wtName: String? = (createWorktree && assistant.supportsWorktree) ? "" : nil
             let machineChoice = pendingMachineChoice
             pendingMachineChoice = nil
-            executeLaunch(cardId: link.id, prompt: builtPrompt, projectPath: effectivePath, worktreeName: wtName, runRemotely: runRemotely, skipPermissions: skipPermissions, commandOverride: commandOverride, images: images, assistant: assistant, machineChoice: machineChoice)
+            executeLaunch(cardId: link.id, prompt: builtPrompt, projectPath: effectivePath, worktreeName: wtName, runRemotely: runRemotely, permissionLevel: permissionLevel, commandOverride: commandOverride, images: images, assistant: assistant, machineChoice: machineChoice)
         }
     }
 

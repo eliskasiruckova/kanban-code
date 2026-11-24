@@ -4,6 +4,7 @@ import { execSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
+import { createInterface } from "node:readline/promises";
 import { markCardMessage, markSelfCompactFollowUp } from "./delivery-marker.js";
 import {
   readLinks,
@@ -41,6 +42,8 @@ import { loadAgentsConfig, isAgentHost } from "./agents/config.js";
 import { reconcileAll } from "./agents/reconcile.js";
 import { runtimeSpec } from "./agents/runtime.js";
 import { installHooks } from "./hooks.js";
+import { DEFAULT_PERMISSION_LEVEL, parsePermissionLevel } from "./permissions.js";
+import { formatPlan, planUninstall, runUninstall } from "./uninstall.js";
 import { runRemoteAgent } from "./remote-agent.js";
 import { runProxiedCommand, shouldProxy } from "./remote-proxy.js";
 import { localCallerCardId, routesToChannelsHome, runOnChannelsHome } from "./channels-home.js";
@@ -604,7 +607,8 @@ program
   .argument("<slug>", "Readable agent slug, e.g. dependabot-scout")
   .requiredOption("--cwd <path>", "Working directory for the session (the agent's worktree/workspace)")
   .option("--model <model>", "Model alias or full name")
-  .option("--no-skip-permissions", "Do NOT pass --dangerously-skip-permissions")
+  .option("--permission-mode <level>", "What the session may do without asking: ask, acceptEdits, auto or bypass (Shift+Tab switches inside the session)", DEFAULT_PERMISSION_LEVEL)
+  .option("--no-skip-permissions", "Same as --permission-mode ask")
   .option("--no-resume", "Always start a fresh session, never resume a prior one under this slug (for ephemeral agents)")
   .option("--host <host>", "Where the session runs: tmux, or rush (a rush host that moves between signed-in Claude accounts)", "tmux")
   .option("-j, --json", "Output as JSON")
@@ -617,7 +621,7 @@ program
       const result = ensureAgentSession(identity, {
         cwd,
         model: opts.model,
-        skipPermissions: opts.skipPermissions,
+        permissionLevel: opts.skipPermissions === false ? "ask" : parsePermissionLevel(opts.permissionMode),
         forceFresh: opts.resume === false,
       });
       if (opts.json) {
@@ -686,24 +690,69 @@ program
 
 // ── kanban hooks install ─────────────────────────────────────────────
 
-const hooksCmd = program.command("hooks").description("Manage Claude Code hooks for headless operation");
+const hooksCmd = program.command("hooks").description("Manage the hooks of Kanban-started Claude sessions");
 hooksCmd
   .command("install")
-  .description("Install the Kanban hook + statusline scripts and register them in Claude settings")
+  .description("Write the hook, permission and statusline scripts and the per-launch Claude settings and plugin into the Kanban home. ~/.claude is not touched: only sessions Kanban starts load them.")
+  .option("--skip-dangerous-prompt", "Skip Claude's bypass-mode warning in Kanban sessions (machines nobody watches)")
   .option("-j, --json", "Output as JSON")
   .action((opts) => {
     try {
-      const result = installHooks();
+      const result = installHooks({ skipDangerousPrompt: !!opts.skipDangerousPrompt });
       output(
         opts.json
           ? result
-          : `Installed hooks (${result.events.join(", ")})\n  hook:       ${result.hookScriptPath}\n  statusline: ${result.statuslinePath}\n  settings:   ${result.settingsPath}`,
+          : `Installed hooks (${result.events.join(", ")})\n  hook:       ${result.hookScriptPath}\n  permission: ${result.permissionHookPath}\n  statusline: ${result.statuslinePath}\n  settings:   ${result.settingsPath}\n  plugin:     ${result.pluginDir}${result.skillPath ? "" : " (kanban-code skill not found)"}`,
         opts
       );
     } catch (e) {
       process.stderr.write(`Error: ${(e as Error).message}\n`);
       process.exit(1);
     }
+  });
+
+// ── kanban uninstall ─────────────────────────────────────────────────
+
+program
+  .command("uninstall")
+  .description("Remove everything Kanban Code put on this machine. Card worktrees and Claude's own transcripts are listed, never deleted.")
+  .option("-y, --yes", "Do not ask; also removes the app bundle (and the Keychain key with --keychain)")
+  .option("--dry-run", "Show what would be removed and stop")
+  .option("--keychain", "Also delete the vault's Keychain key (vault secrets become unreadable for good)")
+  .option("--home <dir>", "Clean this home directory instead of yours (for tests)")
+  .action(async (opts) => {
+    const steps = planUninstall({ home: opts.home ? resolve(opts.home) : undefined, keychain: !!opts.keychain });
+    console.log(formatPlan(steps));
+    if (opts.dryRun || steps.every((s) => s.kind === "keep")) return;
+    const ask = async (question: string): Promise<boolean> => {
+      if (opts.yes) return true;
+      if (!process.stdin.isTTY) return false;
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      const answer = await rl.question(`${question} [y/N] `);
+      rl.close();
+      return /^y(es)?$/i.test(answer.trim());
+    };
+    if (!opts.yes && !process.stdin.isTTY) {
+      process.stderr.write("Not a terminal: run again with --yes to remove the above.\n");
+      process.exit(1);
+    }
+    if (!(await ask("\nRemove the above?"))) {
+      console.log("Nothing removed.");
+      return;
+    }
+    // Asked up front, so each step runs without waiting on a prompt.
+    const answers = new Map<string, boolean>();
+    for (const step of steps) {
+      if ((step.kind === "remove" || step.kind === "run") && step.separateConfirm) {
+        const label = step.kind === "run" ? `${step.what} (${step.argv.join(" ")})` : `${step.what}: ${step.path}`;
+        answers.set(`Also remove ${label}?`, await ask(`Also remove ${label}?`));
+      }
+    }
+    const report = runUninstall(steps, { confirm: (q) => answers.get(q) ?? false });
+    for (const line of report.done) console.log(`removed  ${line}`);
+    for (const line of report.skipped) console.log(`skipped  ${line}`);
+    for (const line of report.failed) console.log(`failed   ${line}`);
+    if (report.failed.length > 0) process.exitCode = 1;
   });
 
 // ── kanban remote-agent ──────────────────────────────────────────────

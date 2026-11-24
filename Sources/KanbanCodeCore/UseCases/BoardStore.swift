@@ -761,6 +761,7 @@ public enum Action: Sendable {
     case relinkSession(cardId: String, sessionLink: SessionLink)
     case sessionModelsScanned([String: String])
     case setCardModel(cardId: String, model: String?)
+    case setCardPermissionLevel(cardId: String, level: PermissionLevel?)
     case archiveCard(cardId: String)
     /// Brings an archived card back to the board.
     case unarchiveCard(cardId: String)
@@ -1441,6 +1442,13 @@ public enum Reducer {
             guard state.sessionModels != models else { return [] }
             state.sessionModels = models
             return []
+
+        case .setCardPermissionLevel(let cardId, let level):
+            guard var link = state.links[cardId], link.permissionLevel != level else { return [] }
+            link.permissionLevel = level
+            link.updatedAt = .now
+            state.links[cardId] = link
+            return [.upsertLink(link)]
 
         case .setCardModel(let cardId, let model):
             guard var link = state.links[cardId] else { return [] }
@@ -2704,6 +2712,7 @@ public enum Reducer {
                     }
                     link.parentCardId = existing.parentCardId
                     link.modelOverride = existing.modelOverride
+                    link.permissionLevel = existing.permissionLevel
                     link.selfCompactContextThresholdTokens = existing.selfCompactContextThresholdTokens
                     // The machine record is written by the supervisor, never
                     // by the reconciler. A snapshot taken before the machine

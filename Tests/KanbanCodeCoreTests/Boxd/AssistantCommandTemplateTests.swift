@@ -62,12 +62,12 @@ struct AssistantCommandTemplateTests {
             worktreeName: nil,
             shellOverride: "/bin/bash",
             commandTemplate: "langwatch ${cli_command}",
-            skipPermissions: true,
+            permissionLevel: .bypass,
             assistant: .claude
         )
 
         let command = try #require(tmux.lastCommand)
-        #expect(command.contains("SHELL=/bin/bash langwatch claude --dangerously-skip-permissions"))
+        #expect(command.contains("SHELL=/bin/bash langwatch claude --permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
         #expect(command.hasPrefix("cd '/tmp/project' && SHELL="))
     }
 
@@ -81,12 +81,12 @@ struct AssistantCommandTemplateTests {
             projectPath: "/tmp/project",
             shellOverride: nil,
             commandTemplate: "${cli_command} --rc",
-            skipPermissions: false,
+            permissionLevel: .ask,
             assistant: .claude
         )
 
         let command = try #require(tmux.lastCommand)
-        #expect(command.hasSuffix("claude --resume abcdef12-3456 --rc"))
+        #expect(command.hasSuffix("claude --permission-mode manual --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin --resume abcdef12-3456 --rc"))
     }
 
     @Test("A template without a placeholder still prefixes the resume command")
@@ -137,11 +137,11 @@ struct AssistantCommandTemplateTests {
             prompt: "fix it",
             worktreeName: nil,
             shellOverride: nil,
-            skipPermissions: true,
+            permissionLevel: .bypass,
             assistant: .claude
         )
 
         let command = try #require(tmux.lastCommand)
-        #expect(command == "cd '/tmp/project' && claude --dangerously-skip-permissions")
+        #expect(command == "cd '/tmp/project' && claude --permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin")
     }
 }

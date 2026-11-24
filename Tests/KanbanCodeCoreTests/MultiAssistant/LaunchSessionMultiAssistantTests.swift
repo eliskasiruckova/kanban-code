@@ -44,15 +44,15 @@ struct LaunchSessionMultiAssistantTests {
             prompt: "fix bug",
             worktreeName: nil,
             shellOverride: nil,
-            skipPermissions: true,
+            permissionLevel: .bypass,
             assistant: .claude
         )
 
         let cmd = mock.lastCommand ?? ""
         #expect(cmd.contains("claude"))
-        #expect(cmd.contains("--dangerously-skip-permissions"))
+        #expect(cmd.contains("--permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
         #expect(!cmd.contains("gemini"))
-        #expect(!cmd.contains("--yolo"))
+        #expect(!cmd.contains("--approval-mode yolo"))
     }
 
     // MARK: - Launch with Gemini
@@ -68,15 +68,15 @@ struct LaunchSessionMultiAssistantTests {
             prompt: "fix bug",
             worktreeName: nil,
             shellOverride: nil,
-            skipPermissions: true,
+            permissionLevel: .bypass,
             assistant: .gemini
         )
 
         let cmd = mock.lastCommand ?? ""
         #expect(cmd.contains("gemini"))
-        #expect(cmd.contains("--yolo"))
+        #expect(cmd.contains("--approval-mode yolo"))
         #expect(!cmd.contains("claude"))
-        #expect(!cmd.contains("--dangerously-skip-permissions"))
+        #expect(!cmd.contains("--permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
     }
 
     @Test("Launch with Gemini skips worktree even when provided")
@@ -90,7 +90,7 @@ struct LaunchSessionMultiAssistantTests {
             prompt: "fix bug",
             worktreeName: "feat-x",
             shellOverride: nil,
-            skipPermissions: false,
+            permissionLevel: .ask,
             assistant: .gemini
         )
 
@@ -111,7 +111,7 @@ struct LaunchSessionMultiAssistantTests {
             prompt: "fix bug",
             worktreeName: nil,
             shellOverride: nil,
-            skipPermissions: true,
+            permissionLevel: .bypass,
             assistant: .codex
         )
 
@@ -119,8 +119,8 @@ struct LaunchSessionMultiAssistantTests {
         #expect(cmd.contains("codex"))
         #expect(cmd.contains("--no-alt-screen"))
         #expect(cmd.contains("--dangerously-bypass-approvals-and-sandbox"))
-        #expect(!cmd.contains("--yolo"))
-        #expect(!cmd.contains("--dangerously-skip-permissions"))
+        #expect(!cmd.contains("--approval-mode yolo"))
+        #expect(!cmd.contains("--permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
     }
 
     @Test("Launch with Codex skips worktree even when provided")
@@ -134,7 +134,7 @@ struct LaunchSessionMultiAssistantTests {
             prompt: "fix bug",
             worktreeName: "feat-x",
             shellOverride: nil,
-            skipPermissions: false,
+            permissionLevel: .ask,
             assistant: .codex
         )
 
@@ -153,7 +153,7 @@ struct LaunchSessionMultiAssistantTests {
             prompt: "fix bug",
             worktreeName: "feat-login",
             shellOverride: nil,
-            skipPermissions: false,
+            permissionLevel: .ask,
             assistant: .claude
         )
 
@@ -172,7 +172,7 @@ struct LaunchSessionMultiAssistantTests {
             sessionId: "sess_abcdef12-rest",
             projectPath: "/tmp/project",
             shellOverride: nil,
-            skipPermissions: true,
+            permissionLevel: .bypass,
             assistant: .claude
         )
 
@@ -180,7 +180,7 @@ struct LaunchSessionMultiAssistantTests {
         let cmd = mock.lastCommand ?? ""
         #expect(cmd.contains("claude"))
         #expect(cmd.contains("--resume sess_abcdef12-rest"))
-        #expect(cmd.contains("--dangerously-skip-permissions"))
+        #expect(cmd.contains("--permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
     }
 
     @Test("Resume with Gemini uses gemini command and prefix")
@@ -192,7 +192,7 @@ struct LaunchSessionMultiAssistantTests {
             sessionId: "sess_xyz12345-rest",
             projectPath: "/tmp/project",
             shellOverride: nil,
-            skipPermissions: true,
+            permissionLevel: .bypass,
             assistant: .gemini
         )
 
@@ -200,7 +200,7 @@ struct LaunchSessionMultiAssistantTests {
         let cmd = mock.lastCommand ?? ""
         #expect(cmd.contains("gemini"))
         #expect(cmd.contains("--resume sess_xyz12345-rest"))
-        #expect(cmd.contains("--yolo"))
+        #expect(cmd.contains("--approval-mode yolo"))
     }
 
     @Test("Resume with Codex uses resume subcommand and prefix")
@@ -212,7 +212,7 @@ struct LaunchSessionMultiAssistantTests {
             sessionId: "019da64f-874c-7a03-bde4-7660c09931f2",
             projectPath: "/tmp/project",
             shellOverride: nil,
-            skipPermissions: true,
+            permissionLevel: .bypass,
             assistant: .codex
         )
 
@@ -234,12 +234,12 @@ struct LaunchSessionMultiAssistantTests {
             sessionId: "sess_test1234",
             projectPath: "/tmp",
             shellOverride: nil,
-            skipPermissions: false,
+            permissionLevel: .ask,
             assistant: .gemini
         )
 
         let cmd = mock.lastCommand ?? ""
-        #expect(!cmd.contains("--yolo"))
+        #expect(!cmd.contains("--approval-mode yolo"))
         #expect(cmd.contains("gemini"))
         #expect(cmd.contains("--resume"))
     }
@@ -257,7 +257,7 @@ struct LaunchSessionMultiAssistantTests {
             prompt: "test",
             worktreeName: nil,
             shellOverride: "~/.kanban-code/remote/zsh",
-            skipPermissions: false,
+            permissionLevel: .ask,
             assistant: .gemini
         )
 
@@ -281,7 +281,7 @@ struct LaunchSessionMultiAssistantTests {
                 worktreeName: nil,
                 shellOverride: nil,
                 commandOverride: "echo 'custom-cmd'",
-                skipPermissions: false,
+                permissionLevel: .ask,
                 assistant: assistant
             )
 
@@ -305,7 +305,7 @@ struct LaunchSessionMultiAssistantTests {
             prompt: "test",
             worktreeName: nil,
             shellOverride: nil,
-            skipPermissions: false
+            permissionLevel: .ask
         )
 
         let cmd = mock.lastCommand ?? ""

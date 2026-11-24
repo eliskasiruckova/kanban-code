@@ -94,6 +94,11 @@ final class ServerMaster {
             let enabled = Self.readSettings(home: home).settings?.enabledAssistants ?? [.claude]
             return enabled.contains(.claude) ? .claude : (enabled.first ?? .claude)
         }
+        // A card's level when neither its launch nor the card chose one:
+        // KANBAN_PERMISSION_LEVEL (ask, acceptEdits, auto, bypass), else auto.
+        let defaultLevel = ProcessInfo.processInfo.environment["KANBAN_PERMISSION_LEVEL"]
+            .flatMap(PermissionLevel.init(rawValue:)) ?? .default
+        platform.defaultPermissionLevel = { defaultLevel }
         engine = MasterEngine(
             store: store,
             settingsStore: settingsStore,
@@ -211,32 +216,27 @@ final class ServerMaster {
     }
 
     /// The assistants' hooks drive the busy state, the queue and the
-    /// notifications; the statusline feeds context usage.
+    /// notifications; the statusline feeds context usage. Claude Code's are
+    /// in Kanban's own settings file, passed to each session it starts, so
+    /// the machine's `~/.claude/settings.json` is left alone. Gemini CLI has
+    /// no per-session settings: its hooks go in its global settings only
+    /// once the user opted in (`kanban hooks install` or the app).
     private func installHooks() {
-        for assistant in CodingAssistant.allCases where assistant.supportsHooks {
-            guard (try? FileManager.default.contentsOfDirectory(atPath: NSHomeDirectory() + "/" + assistant.configDirName)) != nil else { continue }
-            guard HookRestorer.recordedOptIn(for: assistant) != false else { continue }
-            if !HookManager.isInstalled(for: assistant) {
-                do {
-                    try HookManager.install(for: assistant)
-                    say("installed \(assistant.displayName) hooks")
-                } catch {
-                    say("could not install \(assistant.displayName) hooks: \(error)")
-                }
+        do {
+            if try KanbanClaudeSettings.write() { say("wrote Kanban's Claude session settings") }
+        } catch {
+            say("could not write Kanban's Claude session settings: \(error)")
+        }
+        for assistant in CodingAssistant.allCases where assistant.supportsHooks && assistant != .claude {
+            guard HookRestorer.recordedOptIn(for: assistant) == true, !HookManager.isInstalled(for: assistant) else { continue }
+            do {
+                try HookManager.install(for: assistant)
+                say("installed \(assistant.displayName) hooks")
+            } catch {
+                say("could not install \(assistant.displayName) hooks: \(error)")
             }
         }
         _ = HookManager.refreshHookScript()
-        if FileManager.default.fileExists(atPath: NSHomeDirectory() + "/.claude"),
-           HookRestorer.recordedOptIn(for: .claude) != false {
-            _ = try? VaultHook.install()
-            _ = try? PermissionHook.install()
-        }
-        if FileManager.default.fileExists(atPath: VaultHook.codexHome) {
-            _ = try? VaultHook.installCodex()
-        }
-        if !HookManager.isStatusLineInstalled(for: .claude) {
-            try? HookManager.installStatusLine(for: .claude)
-        }
     }
 
     /// Something else can rewrite the assistant settings without the

@@ -595,10 +595,11 @@ public actor BoxdMachineSupervisor: RemoteMachineControl {
     }
 
     /// Node script that sets `hasTrustDialogAccepted` for each folder in
-    /// `~/.claude.json`, skips the renderer question, and sets
-    /// `skipDangerousModePermissionPrompt` in `~/.claude/settings.json`, which
-    /// is what silences the bypass permissions question. Each of these
-    /// questions blocks the first prompt on a fresh machine.
+    /// `~/.claude.json` and skips the renderer question. Each of these
+    /// questions blocks the first prompt on a fresh machine. The bypass
+    /// permissions question is silenced by `skipDangerousModePermissionPrompt`
+    /// in the machine's Kanban settings file (`kanban hooks install
+    /// --skip-dangerous-prompt`), so the machine's own settings stay as they are.
     nonisolated static func trustFoldersScript(folders: [String], claudeConfigPath: String) -> String {
         let foldersJSON = (try? JSONSerialization.data(withJSONObject: folders)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
         let pathJSON = (try? JSONSerialization.data(withJSONObject: [claudeConfigPath])).flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
@@ -616,12 +617,6 @@ public actor BoxdMachineSupervisor: RemoteMachineControl {
           config.projects[folder] = entry;
         }
         fs.writeFileSync(file, JSON.stringify(config, null, 2));
-        const settingsFile = require('path').join(require('path').dirname(file), '.claude', 'settings.json');
-        let settings = {};
-        try { settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8')); } catch (e) {}
-        settings.skipDangerousModePermissionPrompt = true;
-        fs.mkdirSync(require('path').dirname(settingsFile), { recursive: true });
-        fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2));
         """
     }
 
@@ -1393,7 +1388,7 @@ public actor BoxdMachineSupervisor: RemoteMachineControl {
         printf '%s' \(Self.shellEscape(stamp)) > \(versionFile)
         printf '#!/bin/sh\\nexec \(node) \(remoteHome)/.kanban-code/cli/dist/kanban.js "$@"\\n' > \(remoteHome)/.local/bin/kanban
         chmod +x \(remoteHome)/.local/bin/kanban
-        KANBAN_CODE_HOME=\(remoteHome)/.kanban-code \(remoteHome)/.local/bin/kanban hooks install
+        KANBAN_CODE_HOME=\(remoteHome)/.kanban-code \(remoteHome)/.local/bin/kanban hooks install --skip-dangerous-prompt
         """
         let result = try await boxd.exec(name: machineName, command: "bash -c \(Self.shellEscape(script))", timeout: 300)
         guard result.succeeded else {

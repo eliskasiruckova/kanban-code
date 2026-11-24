@@ -4,6 +4,10 @@ import Foundation
 /// something else rewrote the file without them (a test, a tool, a sync of
 /// a broken copy), for a machine whose user opted into the hooks.
 ///
+/// For Claude Code that is Kanban's own settings file
+/// (`KanbanClaudeSettings`): the user's `~/.claude/settings.json` is never
+/// written.
+///
 /// Only the missing Kanban entries are added: other keys and other hooks
 /// stay as they are, and a file that already has every entry is not
 /// written, so two machines mirroring one settings file settle after one
@@ -69,6 +73,10 @@ public enum HookRestorer {
         settingsPath: String? = nil,
         kanbanHome: String = defaultKanbanHome
     ) -> [String] {
+        if assistant == .claude, settingsPath == nil {
+            let written = (try? KanbanClaudeSettings.write(kanbanHome: kanbanHome)) ?? false
+            return written ? [KanbanClaudeSettings.settingsFileName] : []
+        }
         guard isOptedIn(for: assistant, settingsPath: settingsPath, kanbanHome: kanbanHome) else { return [] }
         let path = settingsPath ?? HookManager.defaultSettingsPath(for: assistant)
         let dir = (path as NSString).deletingLastPathComponent
@@ -103,33 +111,7 @@ public enum HookRestorer {
                    to: event, in: &hooks)
             restored.append(event)
         }
-        if assistant == .claude {
-            let vault = (kanbanHome as NSString).appendingPathComponent("vault-hook.sh")
-            if !has(marker: VaultHook.marker, event: "PreToolUse", in: hooks) {
-                append(["matcher": "Bash", "hooks": [["type": "command", "command": vault, "timeout": 900]]],
-                       to: "PreToolUse", in: &hooks)
-                restored.append("PreToolUse vault hook")
-            }
-            let permission = (kanbanHome as NSString).appendingPathComponent("permission-hook.sh")
-            if !has(marker: PermissionHook.marker, event: PermissionHook.event, in: hooks) {
-                append(["matcher": "", "hooks": [["type": "command", "command": permission]]],
-                       to: PermissionHook.event, in: &hooks)
-                restored.append("\(PermissionHook.event) permission hook")
-            }
-        }
         if !restored.isEmpty { root["hooks"] = hooks }
-        // A statusline of the user's own is theirs: only an empty slot is filled.
-        if assistant == .claude, root["statusLine"] == nil {
-            root["statusLine"] = ["type": "command", "command": statusLineScript(kanbanHome)] as [String: Any]
-            restored.append("statusLine")
-        }
-        // Cards resume from their transcripts, and Claude Code deletes transcripts
-        // older than cleanupPeriodDays (30 when unset) at startup. A value the user
-        // set stays; only a missing one is filled.
-        if assistant == .claude, root["cleanupPeriodDays"] == nil {
-            root["cleanupPeriodDays"] = 99999
-            restored.append("cleanupPeriodDays")
-        }
         return restored
     }
 

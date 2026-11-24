@@ -31,7 +31,8 @@ public enum CodingAssistant: String, Codable, Sendable, CaseIterable {
         }
     }
 
-    /// CLI flag to auto-approve all tool calls.
+    /// CLI flag to auto-approve all tool calls. Launches use
+    /// `PermissionLevel.launchFlags(for:)`.
     public var autoApproveFlag: String {
         switch self {
         case .claude: "--dangerously-skip-permissions"
@@ -93,6 +94,15 @@ public enum CodingAssistant: String, Codable, Sendable, CaseIterable {
         switch self {
         case .claude, .codex: "jsonl"
         case .gemini: "json"
+        }
+    }
+
+    /// Flags that give the session Kanban's own settings and skill, which
+    /// apply to this process only (see `KanbanClaudeSettings`).
+    public var kanbanSessionFlags: [String] {
+        switch self {
+        case .claude: KanbanClaudeSettings.claudeArguments
+        case .gemini, .codex: []
         }
     }
 
@@ -180,10 +190,10 @@ public enum CodingAssistant: String, Codable, Sendable, CaseIterable {
 
     /// Builds the tmux launch command, optionally wrapping with an `APIService`.
     ///
-    /// Without service: `claude --dangerously-skip-permissions --worktree foo`
-    /// With service:    `ollama launch claude --model qwen3 -- --dangerously-skip-permissions --worktree foo`
+    /// Without service: `claude --permission-mode auto … --settings ~/.kanban-code/claude-settings.json … --worktree foo`
+    /// With service:    `ollama launch claude --model qwen3 -- --permission-mode auto … --worktree foo`
     public func launchCommand(
-        skipPermissions: Bool,
+        permissionLevel: PermissionLevel,
         worktreeName: String?,
         service: APIService? = nil,
         modelOverride: String? = nil
@@ -195,8 +205,7 @@ public enum CodingAssistant: String, Codable, Sendable, CaseIterable {
             prefix += ["--model", shellEscapeCommandArgument(model)]
         }
 
-        var flags: [String] = []
-        if skipPermissions { flags.append(autoApproveFlag) }
+        var flags = permissionLevel.launchFlags(for: self) + kanbanSessionFlags
         flags.append(contentsOf: interactiveLaunchFlags)
         if supportsWorktree, let worktreeName {
             flags += worktreeName.isEmpty ? ["--worktree"] : ["--worktree", worktreeName]
@@ -210,11 +219,11 @@ public enum CodingAssistant: String, Codable, Sendable, CaseIterable {
 
     /// Builds the tmux resume command, optionally wrapping with an `APIService`.
     ///
-    /// Without service: `claude --dangerously-skip-permissions --resume <id>`
-    /// With service:    `ollama launch claude --model qwen3 -- --dangerously-skip-permissions --resume <id>`
+    /// Without service: `claude --permission-mode auto … --resume <id>`
+    /// With service:    `ollama launch claude --model qwen3 -- --permission-mode auto … --resume <id>`
     public func resumeCommand(
         sessionId: String,
-        skipPermissions: Bool,
+        permissionLevel: PermissionLevel,
         service: APIService? = nil,
         modelOverride: String? = nil
     ) -> String {
@@ -231,14 +240,12 @@ public enum CodingAssistant: String, Codable, Sendable, CaseIterable {
         switch self {
         case .codex:
             // "resume" subcommand goes after -- when a separator is present
-            var flags = ["resume"]
-            if skipPermissions { flags.append(autoApproveFlag) }
+            var flags = ["resume"] + permissionLevel.launchFlags(for: self)
             flags.append(contentsOf: interactiveLaunchFlags)
             flags.append(sessionId)
             return (prefix + sep + flags).joined(separator: " ")
         case .claude, .gemini:
-            var flags: [String] = []
-            if skipPermissions { flags.append(autoApproveFlag) }
+            var flags = permissionLevel.launchFlags(for: self) + kanbanSessionFlags
             flags.append(resumeFlag)
             flags.append(sessionId)
             return (prefix + sep + flags).joined(separator: " ")

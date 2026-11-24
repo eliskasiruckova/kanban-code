@@ -342,7 +342,7 @@ final class AppComposition {
             let last = UserDefaults.standard.string(forKey: "selectedAssistant").flatMap(CodingAssistant.init(rawValue:))
             return last.flatMap { ContentView.loadEnabledAssistants().contains($0) ? $0 : nil } ?? .claude
         }
-        platform.skipPermissions = { ContentView.remoteSkipPermissions }
+        platform.defaultPermissionLevel = { ContentView.defaultPermissionLevel }
         platform.terminalCommand = { session in AppServices.terminalCommand(forSession: session) }
         platform.peerTerminalCommand = { machineId, cardId, session in
             AppServices.peerTerminalCommand(machineId: machineId, cardId: cardId, session: session)

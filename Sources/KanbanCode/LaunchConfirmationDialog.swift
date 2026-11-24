@@ -26,7 +26,7 @@ struct LaunchConfirmationDialog: View {
     var onMachineChoice: (BoxdMachineChoice) -> Void = { _ in }
     /// Asks the caller to remove the machine of this card. The caller confirms.
     var onRemoveMachine: (() -> Void)?
-    var onLaunch: (String, Bool, String?, Bool, Bool, String?, [ImageAttachment], String?) -> Void = { _, _, _, _, _, _, _, _ in } // (editedPrompt, createWorktree, worktreeBranch, runRemotely, skipPermissions, commandOverride, images, apiServiceId)
+    var onLaunch: (String, Bool, String?, Bool, PermissionLevel, String?, [ImageAttachment], String?) -> Void = { _, _, _, _, _, _, _, _ in } // (editedPrompt, createWorktree, worktreeBranch, runRemotely, permissionLevel, commandOverride, images, apiServiceId)
 
     private let settingsStore = SettingsStore()
     @State private var settings = Settings()
@@ -40,7 +40,7 @@ struct LaunchConfirmationDialog: View {
     @State private var createWorktree: Bool
     @State private var runRemotely: Bool
     @State private var machineChoice: BoxdMachineChoice
-    @AppStorage("dangerouslySkipPermissions") private var dangerouslySkipPermissions = true
+    @State private var permissionLevel: PermissionLevel
 
     init(
         cardId: String,
@@ -58,8 +58,9 @@ struct LaunchConfirmationDialog: View {
         assistant: CodingAssistant = .claude,
         initialServiceId: String? = nil,
         modelOverride: String? = nil,
+        permissionLevel: PermissionLevel? = nil,
         isPresented: Binding<Bool>,
-        onLaunch: @escaping (String, Bool, String?, Bool, Bool, String?, [ImageAttachment], String?) -> Void = { _, _, _, _, _, _, _, _ in },
+        onLaunch: @escaping (String, Bool, String?, Bool, PermissionLevel, String?, [ImageAttachment], String?) -> Void = { _, _, _, _, _, _, _, _ in },
         onMachineChoice: @escaping (BoxdMachineChoice) -> Void = { _ in },
         onRemoveMachine: (() -> Void)? = nil
     ) {
@@ -82,6 +83,8 @@ struct LaunchConfirmationDialog: View {
         self.onRemoveMachine = onRemoveMachine
         self.onLaunch = onLaunch
         self._selectedServiceId = State(initialValue: initialServiceId)
+        // A resume starts where the card ran before.
+        self._permissionLevel = State(initialValue: permissionLevel ?? ContentView.defaultPermissionLevel)
         self._prompt = State(initialValue: initialPrompt)
         self._images = State(initialValue: promptImagePaths.compactMap { ImageAttachment.fromPath($0) })
         let mode = remoteOptions?.mode ?? .mutagen
@@ -193,8 +196,13 @@ struct LaunchConfirmationDialog: View {
 
                         remoteSection
 
-                        Toggle("Dangerously skip permissions", isOn: $dangerouslySkipPermissions)
-                            .font(.app(.callout))
+                        Picker("Permissions", selection: $permissionLevel) {
+                            ForEach(PermissionLevel.allCases, id: \.self) { level in
+                                Text(level.displayName).tag(level)
+                            }
+                        }
+                        .font(.app(.callout))
+                        .help("Where the session starts. Inside it, Shift+Tab switches between all four levels.")
                     }
 
                     // Editable command
@@ -270,7 +278,7 @@ struct LaunchConfirmationDialog: View {
         .onChange(of: worktreeBranch) {
             if !commandEdited { command = commandPreview }
         }
-        .onChange(of: dangerouslySkipPermissions) {
+        .onChange(of: permissionLevel) {
             if !commandEdited { command = commandPreview }
         }
     }
@@ -378,7 +386,7 @@ struct LaunchConfirmationDialog: View {
                 RemoteLaunchOptions.rememberMachineChoice(machineChoice, projectPath: projectPath)
             }
         }
-        onLaunch(prompt, effectiveCreateWorktree, branch.isEmpty ? nil : branch, effectiveRunRemotely, dangerouslySkipPermissions, override, images, selectedServiceId)
+        onLaunch(prompt, effectiveCreateWorktree, branch.isEmpty ? nil : branch, effectiveRunRemotely, permissionLevel, override, images, selectedServiceId)
         isPresented = false
     }
 
@@ -420,7 +428,7 @@ struct LaunchConfirmationDialog: View {
         if isResume, let sid = sessionId {
             let resumeCmd = assistant.resumeCommand(
                 sessionId: sid,
-                skipPermissions: dangerouslySkipPermissions,
+                permissionLevel: permissionLevel,
                 service: service,
                 modelOverride: modelOverride
             )
@@ -437,7 +445,7 @@ struct LaunchConfirmationDialog: View {
                 effectiveWorktreeName = nil
             }
             let launchCmd = assistant.launchCommand(
-                skipPermissions: dangerouslySkipPermissions,
+                permissionLevel: permissionLevel,
                 worktreeName: effectiveWorktreeName,
                 service: service,
                 modelOverride: modelOverride

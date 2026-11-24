@@ -44,33 +44,43 @@ public enum RushLaunchPlanner {
         return .rush
     }
 
-    /// The command rush runs in place of `claude`, or nil when plain
-    /// `claude` does. A command template or an API service launcher wraps
-    /// the CLI, so rush gets a script that runs the wrapped command with
-    /// rush's own arguments appended.
-    public static func wrapperCommand(template: String?, service: APIService?) -> String? {
+    /// Whether a command template or an API service launcher wraps `claude`.
+    public static func wraps(template: String?, service: APIService?) -> Bool {
+        wrappedCommand(template: template, service: service) != CodingAssistant.claude.cliCommand
+    }
+
+    private static func wrappedCommand(template: String?, service: APIService?) -> String {
         var parts: [String] = []
         if let launcher = service?.launcherPrefix { parts.append(launcher) }
         parts.append(CodingAssistant.claude.cliCommand)
         if service?.launcherPrefix != nil { parts.append("--") }
-        let bare = parts.joined(separator: " ")
-        let wrapped = CodingAssistant.applyCommandTemplate(bare, template: template)
-        return wrapped == CodingAssistant.claude.cliCommand ? nil : wrapped
+        return CodingAssistant.applyCommandTemplate(parts.joined(separator: " "), template: template)
     }
 
-    /// What rush runs in place of `claude`: the wrapper script when there
-    /// is one, else the absolute path of `claude` on this machine, so a host
-    /// that rush restarts later from a process with a bare PATH still finds
-    /// it. Nil when the host runs on another machine or `claude` is not
-    /// found here; rush then looks `claude` up on its own PATH.
+    /// The command rush runs in place of `claude`. rush builds Claude's
+    /// arguments itself, so the command adds Kanban's own (its settings
+    /// file and skill, `KanbanClaudeSettings`) in front of rush's, and wraps
+    /// the CLI in a command template or an API service launcher when one is
+    /// set.
+    public static func wrapperCommand(template: String?, service: APIService?) -> String {
+        ([wrappedCommand(template: template, service: service)]
+            + KanbanClaudeSettings.claudeArguments + ["--allow-dangerously-skip-permissions"])
+            .joined(separator: " ")
+    }
+
+    /// What rush runs in place of `claude`: a card's own wrapper script when
+    /// a template or service wraps the CLI, else the shared wrapper that
+    /// adds Kanban's arguments (`KanbanClaudeSettings.rushWrapperPath`), on
+    /// this machine or under `remoteHome` on a machine, where
+    /// `kanban hooks install` writes it.
     public static func binary(
         wrapper: String?,
-        remote: Bool,
-        findExecutable: (String) -> String?
-    ) -> String? {
+        remoteHome: String?,
+        kanbanHome: String = HookRestorer.defaultKanbanHome
+    ) -> String {
         if let wrapper { return wrapper }
-        guard !remote else { return nil }
-        return findExecutable(CodingAssistant.claude.cliCommand)
+        if let remoteHome { return "\(remoteHome)/.kanban-code/\(KanbanClaudeSettings.rushWrapperName)" }
+        return KanbanClaudeSettings.rushWrapperPath(kanbanHome: kanbanHome)
     }
 
     /// A shell script that runs `command` with the arguments it is given.
@@ -95,7 +105,7 @@ public enum RushLaunchPlanner {
         prompt: String?,
         imagePaths: [String],
         extraEnv: [String: String],
-        skipPermissions: Bool,
+        permissionLevel: PermissionLevel,
         model: String?,
         binary: String?
     ) -> RushStartRequest {
@@ -108,7 +118,7 @@ public enum RushLaunchPlanner {
             imagePaths: imagePaths,
             env: environment(cardId: cardId, extraEnv: extraEnv),
             model: model,
-            permissionMode: skipPermissions ? "bypassPermissions" : nil,
+            permissionMode: permissionLevel.claudePermissionMode,
             binary: binary,
             meta: ["kanban_card": cardId, RushSessionName.metaKey: RushSessionName.name(sessionId: sessionId)]
         )

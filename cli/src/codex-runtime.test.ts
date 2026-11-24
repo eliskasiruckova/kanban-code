@@ -17,23 +17,49 @@ import { writeThreadRoot, readThreadRoot } from "./slack/thread-root.js";
 import { parseAgentsConfig } from "./agents/config.js";
 import { agentIdentity } from "./agents/identity.js";
 import { ensureAgentSession, nameStartedSession } from "./agents/launch.js";
-import { installCodexHooks } from "./hooks.js";
+import { installCodexHooks, kanbanClaudeLaunchArgs } from "./hooks.js";
 import { readLinks } from "./data.js";
 
 describe("runtime descriptor", () => {
-  test("claude builds --session-id / --resume args", () => {
+  test("claude builds --session-id / --resume args with Kanban's settings and the level's mode", () => {
     const c = runtimeSpec("claude");
     assert.equal(c.bin, "claude");
     assert.equal(c.canResume, true);
     assert.equal(c.selfCompact, true);
+    const kanban = kanbanClaudeLaunchArgs();
+    assert.deepEqual(kanban.slice(0, 1), ["--settings"]);
+    assert.ok(kanban[1].endsWith("claude-settings.json"));
     assert.deepEqual(
-      c.buildArgs({ sessionId: "sid", slug: "agent", resume: false, skipPermissions: true, model: "opus" }),
-      ["--session-id", "sid", "--name", "agent", "--dangerously-skip-permissions", "--model", "opus"]
+      c.buildArgs({ sessionId: "sid", slug: "agent", resume: false, permissionLevel: "auto", model: "opus" }),
+      ["--session-id", "sid", "--name", "agent", ...kanban,
+        "--permission-mode", "auto", "--allow-dangerously-skip-permissions", "--model", "opus"]
     );
     assert.deepEqual(
-      c.buildArgs({ sessionId: "sid", slug: "agent", resume: true, skipPermissions: true }),
-      ["--resume", "sid", "--name", "agent", "--dangerously-skip-permissions"]
+      c.buildArgs({ sessionId: "sid", slug: "agent", resume: true, permissionLevel: "bypass" }),
+      ["--resume", "sid", "--name", "agent", ...kanban,
+        "--permission-mode", "bypassPermissions", "--allow-dangerously-skip-permissions"]
     );
+  });
+
+  test("claude maps every level to its --permission-mode and never skips permissions outright", () => {
+    const c = runtimeSpec("claude");
+    const mode = (permissionLevel: any) => {
+      const args = c.buildArgs({ sessionId: "sid", slug: "agent", resume: false, permissionLevel });
+      assert.ok(!args.includes("--dangerously-skip-permissions"));
+      return args[args.indexOf("--permission-mode") + 1];
+    };
+    assert.equal(mode("ask"), "manual");
+    assert.equal(mode("acceptEdits"), "acceptEdits");
+    assert.equal(mode("auto"), "auto");
+    assert.equal(mode("bypass"), "bypassPermissions");
+  });
+
+  test("codex asks by default in ask mode and sandboxes edits in auto", () => {
+    const x = runtimeSpec("codex");
+    const ask = x.buildArgs({ sessionId: "sid", slug: "agent", resume: false, permissionLevel: "ask" });
+    assert.deepEqual(ask, ["-c", "check_for_update_on_startup=false", "--no-alt-screen"]);
+    const auto = x.buildArgs({ sessionId: "sid", slug: "agent", resume: false, permissionLevel: "auto" });
+    assert.deepEqual(auto.slice(3), ["--sandbox", "workspace-write", "--ask-for-approval", "on-request"]);
   });
 
   test("codex builds inline + full-auto bypass args and never uses session-id", () => {
@@ -41,7 +67,7 @@ describe("runtime descriptor", () => {
     assert.equal(x.bin, "codex");
     assert.equal(x.canResume, true);
     assert.equal(x.selfCompact, false);
-    const args = x.buildArgs({ sessionId: "sid", slug: "agent", resume: false, skipPermissions: true, model: "gpt-5.5" });
+    const args = x.buildArgs({ sessionId: "sid", slug: "agent", resume: false, permissionLevel: "bypass", model: "gpt-5.5" });
     assert.deepEqual(args, [
       "-c",
       "check_for_update_on_startup=false",
@@ -57,7 +83,7 @@ describe("runtime descriptor", () => {
 
   test("codex resume keeps the global flags before the subcommand and uses resume --last", () => {
     const x = runtimeSpec("codex");
-    const args = x.buildArgs({ sessionId: "sid", slug: "agent", resume: true, skipPermissions: true });
+    const args = x.buildArgs({ sessionId: "sid", slug: "agent", resume: true, permissionLevel: "bypass" });
     assert.deepEqual(args, [
       "-c",
       "check_for_update_on_startup=false",
@@ -209,6 +235,18 @@ describe("agents config runtime field", () => {
     assert.throws(
       () => parseAgentsConfig(`agents:\n  - slug: a\n    runtime: gemini\n    repos: []\n`),
       /invalid runtime/
+    );
+  });
+});
+
+describe("agents config permissionMode field", () => {
+  test("is optional and validated", () => {
+    const f = parseAgentsConfig(`agents:\n  - slug: a\n    repos: []\n  - slug: b\n    permissionMode: bypass\n    repos: []\n`);
+    assert.equal(f.agents[0].permissionMode, undefined);
+    assert.equal(f.agents[1].permissionMode, "bypass");
+    assert.throws(
+      () => parseAgentsConfig(`agents:\n  - slug: a\n    permissionMode: yolo\n    repos: []\n`),
+      /invalid permissionMode/
     );
   });
 });

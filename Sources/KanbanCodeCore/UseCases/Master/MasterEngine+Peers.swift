@@ -656,7 +656,6 @@ extension MasterEngine {
             resume(
                 cardId: cardId,
                 runRemotely: false,
-                skipPermissions: platform.skipPermissions(),
                 commandOverride: nil,
                 assistant: assistant,
                 keepSelection: true
@@ -669,7 +668,6 @@ extension MasterEngine {
                 projectPath: repoRoot,
                 worktreeName: isGitRepo && assistant.supportsWorktree ? info.launchWorktree : nil,
                 runRemotely: false,
-                skipPermissions: platform.skipPermissions(),
                 assistant: assistant,
                 modelOverride: link.modelOverride,
                 keepSelection: true

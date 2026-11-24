@@ -257,9 +257,23 @@ struct AssistantsSettingsView: View {
     @State private var remoteTokenSaveTask: Task<Void, Never>?
     @State private var claudeRuntime: SessionRuntime = .tmux
     @State private var rushInstalled = RushCliAdapter.findExecutable() != nil
+    @AppStorage(ContentView.defaultPermissionLevelKey) private var defaultPermissionLevel: PermissionLevel = .default
 
     var body: some View {
         Form {
+            Section {
+                Picker("New cards start at", selection: $defaultPermissionLevel) {
+                    ForEach(PermissionLevel.allCases, id: \.self) { level in
+                        Text(level.displayName).tag(level)
+                    }
+                }
+                Text("Each card keeps the level it launched with, and its launch dialog can change it. Inside a Kanban session, Shift+Tab switches between all four levels. Sessions you start yourself are not affected.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } header: {
+                Text("Permissions")
+            }
+
             ForEach(CodingAssistant.allCases, id: \.self) { assistant in
                 let status = assistantStatus[assistant] ?? AssistantStatus(available: false, hooksInstalled: false, enabled: true)
                 Section {
@@ -314,6 +328,11 @@ struct AssistantsSettingsView: View {
                                 .controlSize(.small)
                             }
                         }
+                        Text(assistant == .claude
+                             ? "Only the sessions Kanban starts use them (~/.kanban-code/claude-settings.json). Your ~/.claude/settings.json is not changed."
+                             : "Written to ~/\(assistant.configDirName)/settings.json, so they apply to every \(assistant.displayName) session on this Mac.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     } else if status.enabled {
                         HStack {
                             Label("Activity", systemImage: "doc.text.magnifyingglass")
@@ -700,7 +719,7 @@ struct AddAPIServiceSheet: View {
         let prefix = launcherPrefix.isEmpty ? nil : launcherPrefix
         let model = modelFlag.isEmpty ? nil : modelFlag
         let service = APIService(name: "", assistant: assistant, launcherPrefix: prefix, modelFlag: model)
-        return assistant.launchCommand(skipPermissions: true, worktreeName: nil, service: service)
+        return assistant.launchCommand(permissionLevel: ContentView.defaultPermissionLevel, worktreeName: nil, service: service)
     }
 }
 
@@ -960,6 +979,19 @@ struct GeneralSettingsView: View {
                     showOnboarding = true
                 }
                 .controlSize(.small)
+            }
+
+            Section {
+                Text("Quit Kanban Code, then run `kanban uninstall` in Terminal. It lists what it will remove (~/.kanban-code, the kanban and kv commands, the app's preferences and the app) and asks first. Your git worktrees and Claude's own transcripts are kept. Add --keychain to also delete the vault key, which makes vault secrets unreadable.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("Copy Uninstall Command") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString("kanban uninstall", forType: .string)
+                }
+                .controlSize(.small)
+            } header: {
+                Text("Remove Kanban Code")
             }
         }
         .formStyle(.grouped)

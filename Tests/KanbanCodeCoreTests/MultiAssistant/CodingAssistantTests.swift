@@ -158,7 +158,7 @@ struct CodingAssistantTests {
 
     @Test("Codex launch command includes no alternate screen")
     func codexLaunchCommand() {
-        let command = CodingAssistant.codex.launchCommand(skipPermissions: true, worktreeName: "ignored")
+        let command = CodingAssistant.codex.launchCommand(permissionLevel: .bypass, worktreeName: "ignored")
         #expect(command.contains("codex"))
         #expect(command.contains("--no-alt-screen"))
         #expect(command.contains("-c check_for_update_on_startup=false"))
@@ -168,7 +168,7 @@ struct CodingAssistantTests {
 
     @Test("Codex resume command uses resume subcommand")
     func codexResumeCommand() {
-        let command = CodingAssistant.codex.resumeCommand(sessionId: "session-123", skipPermissions: true)
+        let command = CodingAssistant.codex.resumeCommand(sessionId: "session-123", permissionLevel: .bypass)
         #expect(command == "codex resume --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false --no-alt-screen session-123")
     }
 
@@ -176,8 +176,8 @@ struct CodingAssistantTests {
 
     @Test("launchCommand without service is unchanged")
     func launchCommandNoService() {
-        let cmd = CodingAssistant.claude.launchCommand(skipPermissions: true, worktreeName: nil, service: nil)
-        #expect(cmd == "claude --dangerously-skip-permissions")
+        let cmd = CodingAssistant.claude.launchCommand(permissionLevel: .bypass, worktreeName: nil, service: nil)
+        #expect(cmd == "claude --permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin")
     }
 
     @Test("launchCommand with ollama service inserts launcher + model + separator")
@@ -188,15 +188,15 @@ struct CodingAssistantTests {
             launcherPrefix: "ollama launch",
             modelFlag: "qwen3-coder-next:cloud"
         )
-        let cmd = CodingAssistant.claude.launchCommand(skipPermissions: true, worktreeName: nil, service: service)
-        #expect(cmd == "ollama launch claude --model qwen3-coder-next:cloud -- --dangerously-skip-permissions")
+        let cmd = CodingAssistant.claude.launchCommand(permissionLevel: .bypass, worktreeName: nil, service: service)
+        #expect(cmd == "ollama launch claude --model qwen3-coder-next:cloud -- --permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin")
     }
 
     @Test("launchCommand with model-only service inserts -- separator")
     func launchCommandWithModelOnly() {
         let service = APIService(name: "Model override", assistant: .claude, modelFlag: "claude-opus-4-5")
-        let cmd = CodingAssistant.claude.launchCommand(skipPermissions: false, worktreeName: nil, service: service)
-        #expect(cmd == "claude --model claude-opus-4-5 --")
+        let cmd = CodingAssistant.claude.launchCommand(permissionLevel: .ask, worktreeName: nil, service: service)
+        #expect(cmd == "claude --model claude-opus-4-5 -- --permission-mode manual --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin")
     }
 
     @Test("resumeCommand with ollama service for claude")
@@ -207,8 +207,8 @@ struct CodingAssistantTests {
             launcherPrefix: "ollama launch",
             modelFlag: "qwen3-coder-next:cloud"
         )
-        let cmd = CodingAssistant.claude.resumeCommand(sessionId: "abc-123", skipPermissions: true, service: service)
-        #expect(cmd == "ollama launch claude --model qwen3-coder-next:cloud -- --dangerously-skip-permissions --resume abc-123")
+        let cmd = CodingAssistant.claude.resumeCommand(sessionId: "abc-123", permissionLevel: .bypass, service: service)
+        #expect(cmd == "ollama launch claude --model qwen3-coder-next:cloud -- --permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin --resume abc-123")
     }
 
     @Test("resumeCommand with ollama service for codex puts resume after separator")
@@ -219,13 +219,13 @@ struct CodingAssistantTests {
             launcherPrefix: "ollama launch",
             modelFlag: "qwen3-coder-next:cloud"
         )
-        let cmd = CodingAssistant.codex.resumeCommand(sessionId: "abc-123", skipPermissions: true, service: service)
+        let cmd = CodingAssistant.codex.resumeCommand(sessionId: "abc-123", permissionLevel: .bypass, service: service)
         #expect(cmd == "ollama launch codex --model qwen3-coder-next:cloud -- resume --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false --no-alt-screen abc-123")
     }
 
     @Test("resumeCommand without service is unchanged for codex")
     func resumeCommandCodexNoService() {
-        let cmd = CodingAssistant.codex.resumeCommand(sessionId: "abc-123", skipPermissions: true, service: nil)
+        let cmd = CodingAssistant.codex.resumeCommand(sessionId: "abc-123", permissionLevel: .bypass, service: nil)
         #expect(cmd == "codex resume --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false --no-alt-screen abc-123")
     }
 
@@ -237,8 +237,8 @@ struct CodingAssistantTests {
             launcherPrefix: "ollama launch",
             modelFlag: "qwen3"
         )
-        let cmd = CodingAssistant.claude.launchCommand(skipPermissions: true, worktreeName: "feature-x", service: service)
-        #expect(cmd == "ollama launch claude --model qwen3 -- --dangerously-skip-permissions --worktree feature-x")
+        let cmd = CodingAssistant.claude.launchCommand(permissionLevel: .bypass, worktreeName: "feature-x", service: service)
+        #expect(cmd == "ollama launch claude --model qwen3 -- --permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin --worktree feature-x")
     }
 
     // MARK: - Command preview with pre-selected default service
@@ -265,11 +265,11 @@ struct CodingAssistantTests {
         let selectedServiceId: String? = "svc-default"
         let service = selectedServiceId.flatMap { id in services.first { $0.id == id } }
         let cmd = CodingAssistant.claude.launchCommand(
-            skipPermissions: true,
+            permissionLevel: .bypass,
             worktreeName: nil,
             service: service
         )
-        #expect(cmd == "ollama launch claude --model qwen3-coder-next:cloud -- --dangerously-skip-permissions")
+        #expect(cmd == "ollama launch claude --model qwen3-coder-next:cloud -- --permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin")
     }
 
     @Test("Command preview with nil selectedServiceId shows bare command (Default option)")
@@ -280,11 +280,11 @@ struct CodingAssistantTests {
         let selectedServiceId: String? = nil
         let service = selectedServiceId.flatMap { id in services.first { $0.id == id } }
         let cmd = CodingAssistant.claude.launchCommand(
-            skipPermissions: true,
+            permissionLevel: .bypass,
             worktreeName: nil,
             service: service
         )
-        #expect(cmd == "claude --dangerously-skip-permissions")
+        #expect(cmd == "claude --permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin")
     }
 
     @Test("Command preview with unknown service ID (stale ID) shows bare command")
@@ -295,11 +295,11 @@ struct CodingAssistantTests {
         let selectedServiceId: String? = "svc-deleted"
         let service = selectedServiceId.flatMap { id in services.first { $0.id == id } }
         let cmd = CodingAssistant.claude.launchCommand(
-            skipPermissions: true,
+            permissionLevel: .bypass,
             worktreeName: nil,
             service: service
         )
-        #expect(cmd == "claude --dangerously-skip-permissions")
+        #expect(cmd == "claude --permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin")
     }
 
     // MARK: - baseURLEnvKey
@@ -307,13 +307,13 @@ struct CodingAssistantTests {
     @Test("Native model override does not add a launcher separator")
     func nativeModelOverride() {
         #expect(CodingAssistant.claude.launchCommand(
-            skipPermissions: true,
+            permissionLevel: .bypass,
             worktreeName: nil,
             modelOverride: "opus"
-        ) == "claude --model opus --dangerously-skip-permissions")
+        ) == "claude --model opus --permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin")
         #expect(CodingAssistant.codex.resumeCommand(
             sessionId: "session-1",
-            skipPermissions: true,
+            permissionLevel: .bypass,
             modelOverride: "gpt-5.4"
         ) == "codex --model gpt-5.4 resume --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false --no-alt-screen session-1")
     }
@@ -321,10 +321,10 @@ struct CodingAssistantTests {
     @Test("Model override is escaped as one shell argument")
     func modelOverrideShellEscaping() {
         #expect(CodingAssistant.claude.launchCommand(
-            skipPermissions: true,
+            permissionLevel: .bypass,
             worktreeName: nil,
             modelOverride: "custom model; echo 'unsafe'"
-        ) == "claude --model 'custom model; echo '\\''unsafe'\\''' --dangerously-skip-permissions")
+        ) == "claude --model 'custom model; echo '\\''unsafe'\\''' --permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin")
     }
 
     @Test("Claude base URL env key is ANTHROPIC_BASE_URL")

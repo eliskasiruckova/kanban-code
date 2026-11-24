@@ -35,19 +35,20 @@ struct HookRestorerTests {
         try overwritten.write(toFile: settings, atomically: true, encoding: .utf8)
         let restored = HookRestorer.restoreMissing(for: .claude, settingsPath: settings, kanbanHome: home)
 
-        #expect(Set(restored) == Set(HookManager.requiredHooks(for: .claude) + [
-            "PreToolUse vault hook", "PermissionRequest permission hook", "statusLine", "cleanupPeriodDays",
-        ]))
+        // Only the event hooks: the permission and vault hooks, the status
+        // line and the transcript retention belong to Kanban's own session
+        // settings file, never to a user's settings.
+        #expect(Set(restored) == Set(HookManager.requiredHooks(for: .claude)))
         #expect(HookManager.isInstalled(for: .claude, settingsPath: settings))
         let root = try read(settings)
         #expect(root["model"] as? String == "opus")
         #expect((root["env"] as? [String: String]) == ["A": "1"])
         #expect(commands(root, "SessionStart") == ["./scripts/session-log.sh", home + "/hook.sh"])
-        #expect(commands(root, "PreToolUse") == [home + "/vault-hook.sh"])
-        #expect(commands(root, "PermissionRequest") == [home + "/permission-hook.sh"])
-        #expect((root["statusLine"] as? [String: Any])?["command"] as? String == home + "/statusline.sh")
-        #expect(root["cleanupPeriodDays"] as? Int == 99999)
-        for script in ["hook.sh", "vault-hook.sh", "permission-hook.sh", "statusline.sh"] {
+        #expect(commands(root, "PreToolUse").isEmpty)
+        #expect(commands(root, "PermissionRequest").isEmpty)
+        #expect(root["statusLine"] == nil)
+        #expect(root["cleanupPeriodDays"] == nil)
+        for script in ["hook.sh"] {
             #expect(FileManager.default.isExecutableFile(atPath: home + "/" + script))
         }
     }
@@ -67,7 +68,7 @@ struct HookRestorerTests {
         let restored = HookRestorer.restoreMissing(for: .claude, settingsPath: settings, kanbanHome: home)
 
         #expect(!restored.contains("Stop") && !restored.contains("PreToolUse vault hook") && !restored.contains("statusLine") && !restored.contains("cleanupPeriodDays"))
-        #expect(restored.contains("Notification") && restored.contains("PermissionRequest permission hook"))
+        #expect(restored.contains("Notification") && !restored.contains("PermissionRequest permission hook"))
         let root = try read(settings)
         #expect(commands(root, "Stop") == ["/Users/x/.kanban-code/hook.sh"])
         #expect(commands(root, "PreToolUse") == ["/Users/x/.kanban-code/vault-hook.sh", "lint.sh"])

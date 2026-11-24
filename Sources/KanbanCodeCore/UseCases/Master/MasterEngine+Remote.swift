@@ -46,7 +46,6 @@ extension MasterEngine {
         // The platform knows this master only as "mac".
         let target = machine.map { isLocalMachine($0) ? "mac" : $0 }
         let choice = platform.remoteMachineChoice(target, projectPath)
-        let skipPermissions = platform.skipPermissions()
         Task {
             let settings = try? await settingsStore.read()
             let project = settings?.projects.first(where: { $0.path == projectPath })
@@ -62,7 +61,6 @@ extension MasterEngine {
                 projectPath: projectPath,
                 worktreeName: worktreeName,
                 runRemotely: choice.runRemotely,
-                skipPermissions: skipPermissions,
                 images: (link.promptImagePaths ?? []).compactMap { ImageAttachment.fromPath($0) },
                 assistant: assistant,
                 serviceIdOverride: settings?.defaultAPIServiceIds[assistant.rawValue],
@@ -87,7 +85,6 @@ extension MasterEngine {
         resume(
             cardId: cardId,
             runRemotely: link.isRemote,
-            skipPermissions: platform.skipPermissions(),
             commandOverride: nil,
             assistant: link.effectiveAssistant,
             serviceIdOverride: link.apiServiceId,
@@ -111,7 +108,6 @@ extension MasterEngine {
         resume(
             cardId: cardId,
             runRemotely: !here,
-            skipPermissions: platform.skipPermissions(),
             commandOverride: nil,
             assistant: link.effectiveAssistant,
             serviceIdOverride: link.apiServiceId,

@@ -198,12 +198,22 @@ describe("agents on rush hosts", { skip: !hasTmux() }, () => {
 
     const [start] = starts();
     const card = readLinks().find((l) => l.name === slug)!;
+    // rush runs claude through a wrapper that adds Kanban's own settings and
+    // plugin, so nothing of Kanban's has to live in ~/.claude.
+    const home = process.env.KANBAN_CODE_HOME!;
+    const wrapper = join(home, "rush", "claude-wrapper.sh");
+    const script = readFileSync(wrapper, "utf-8");
+    assert.ok(script.includes(`'--settings' '${join(home, "claude-settings.json")}'`), script);
+    assert.ok(script.includes(`'--plugin-dir' '${join(home, "claude-plugin")}'`), script);
+    assert.ok(script.trimEnd().endsWith('"$@"'), script);
+    assert.ok(existsSync(join(home, "claude-settings.json")));
     assert.deepEqual(start.args, [
       "session", "start", "--agent", "claude", "--cwd", workspace,
       "--session-id", identity.sessionId,
       "--name", slug,
-      "--permission-mode", "bypassPermissions",
+      "--permission-mode", "auto",
       "--model", "haiku",
+      "--binary", wrapper,
       "--env", "FOO=bar",
       "--env", `KANBAN_SESSION_ID=${identity.sessionId}`,
       "--env", `KANBAN_SLUG=${slug}`,

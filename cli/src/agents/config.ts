@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { isValidSlug } from "./identity.js";
 import { Runtime, isRuntime } from "./runtime.js";
+import { isPermissionLevel, PermissionLevel, PERMISSION_LEVELS } from "../permissions.js";
 
 /// One long-lived agent, defined declaratively. Used by the reconciler (slug,
 /// repos, model), the scheduler (schedule, dailyPrompt) and the Slack bridge
@@ -28,6 +29,9 @@ export interface AgentConfig {
   repos: string[];
   /// Model alias or full name (claude --model). Optional.
   model?: string;
+  /// What the agent may do without asking: ask, acceptEdits, auto or bypass.
+  /// Optional; defaults to auto.
+  permissionMode?: PermissionLevel;
   /// Slack channel id or name this agent mirrors to / is steered from.
   slackChannel?: string;
   /// Daily nudge schedule. "HH:MM" (box-local) or a systemd OnCalendar string.
@@ -85,6 +89,11 @@ export function parseAgentsConfig(text: string): AgentsFile {
       if (a.host === "rush") warnings.push(`${a.slug}: host rush runs Claude only, so this ${runtime} agent stays on tmux`);
       host = "tmux";
     }
+    if (a.permissionMode !== undefined && !isPermissionLevel(a.permissionMode)) {
+      throw new Error(
+        `agents[${i}] (${a.slug}) has invalid permissionMode ${JSON.stringify(a.permissionMode)} (expected ${PERMISSION_LEVELS.join(", ")})`
+      );
+    }
     const repos = Array.isArray(a.repos) ? a.repos : [];
     for (const r of repos) {
       if (typeof r !== "string" || !REPO_RE.test(r)) {
@@ -97,6 +106,7 @@ export function parseAgentsConfig(text: string): AgentsFile {
       host,
       repos,
       model: a.model,
+      permissionMode: a.permissionMode,
       slackChannel: a.slackChannel,
       schedule: a.schedule,
       initPrompt: a.initPrompt,

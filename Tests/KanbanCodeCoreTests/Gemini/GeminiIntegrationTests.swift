@@ -153,7 +153,7 @@ struct GeminiIntegrationTests {
             prompt: "test prompt",
             worktreeName: nil,
             shellOverride: nil,
-            skipPermissions: true,
+            permissionLevel: .bypass,
             assistant: .gemini
         )
 

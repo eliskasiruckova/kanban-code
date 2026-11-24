@@ -19,6 +19,24 @@ export function contextDir(): string {
   return join(kanbanHome(), "context");
 }
 
+/// The Claude settings every Kanban-started claude loads with --settings: its
+/// hooks, permission hook and statusline, kept out of ~/.claude/settings.json.
+export function kanbanClaudeSettingsPath(): string {
+  return join(kanbanHome(), "claude-settings.json");
+}
+
+/// The plugin every Kanban-started claude loads with --plugin-dir: the
+/// kanban-code skill, kept out of ~/.claude/skills.
+export function kanbanClaudePluginDir(): string {
+  return join(kanbanHome(), "claude-plugin");
+}
+
+/// Global settings Kanban changed on request, so `kanban uninstall` can undo
+/// exactly those: `{"cleanupPeriodDays": true}`.
+export function globalOptInsPath(): string {
+  return join(kanbanHome(), "global-opt-ins.json");
+}
+
 export function hookEventsPath(): string {
   return join(kanbanHome(), "hook-events.jsonl");
 }

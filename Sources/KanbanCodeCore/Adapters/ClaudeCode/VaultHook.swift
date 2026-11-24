@@ -75,24 +75,14 @@ public enum VaultHook {
 
     """#
 
-    /// Installs it when the Kanban Code hooks of Claude Code are installed,
-    /// and for Codex when Codex is set up on this machine.
-    public static func installWhereHooked() {
-        if HookManager.isInstalled(for: .claude), (try? install()) == true {
-            KanbanCodeLog.info("hooks", "installed the vault Bash hook")
-        }
-        if FileManager.default.fileExists(atPath: codexHome), (try? installCodex()) == true {
-            KanbanCodeLog.info("hooks", "installed the vault Bash hook for Codex")
-        }
-    }
-
-    /// Writes the script and adds the hook to the Claude settings when
-    /// missing. Returns whether anything changed.
+    /// Writes the script and adds the hook to a Claude settings file when
+    /// missing. Kanban's own sessions get the hook from `KanbanClaudeSettings`;
+    /// this is for a settings file the user points it at. Returns whether
+    /// anything changed.
     @discardableResult
-    public static func install(settingsPath: String? = nil, scriptPath: String? = nil) throws -> Bool {
+    public static func install(settingsPath path: String, scriptPath: String? = nil) throws -> Bool {
         let script = scriptPath ?? Self.scriptPath
-        var changed = try writeScript(script)
-        let path = settingsPath ?? HookManager.defaultSettingsPath(for: .claude)
+        let changed = try writeScript(script)
         var root: [String: Any] = [:]
         if let data = FileManager.default.contents(atPath: path) {
             guard let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return changed }

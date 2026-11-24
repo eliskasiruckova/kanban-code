@@ -17,7 +17,6 @@ struct OnboardingWizard: View {
     @State private var isChecking = false
     @State private var navigatingForward = true
     @State private var runningSessions: [CodingAssistant: Int] = [:]
-    @State private var killedSessions: Set<CodingAssistant> = []
     @State private var wizardServiceName: [CodingAssistant: String] = [:]
     @State private var wizardServiceLauncher: [CodingAssistant: String] = [:]
     @State private var wizardServiceModel: [CodingAssistant: String] = [:]
@@ -338,13 +337,14 @@ struct OnboardingWizard: View {
     private func hooksStep(for assistant: CodingAssistant) -> some View {
         let installed = status?.assistantHooks[assistant] ?? false
         let count = runningSessions[assistant] ?? 0
-        let killed = killedSessions.contains(assistant)
 
         return VStack(alignment: .leading, spacing: 16) {
             stepHeader(
                 icon: "antenna.radiowaves.left.and.right",
                 title: "\(assistant.displayName) Hooks",
-                description: "Hooks let Kanban detect when \(assistant.displayName) starts, stops, or needs your attention."
+                description: assistant == .claude
+                    ? "Hooks let Kanban detect when \(assistant.displayName) starts, stops, or needs your attention. Only the sessions Kanban starts use them: your ~/.claude/settings.json is not changed."
+                    : "Hooks let Kanban detect when \(assistant.displayName) starts, stops, or needs your attention. They are written to ~/\(assistant.configDirName)/settings.json, so every \(assistant.displayName) session on this Mac runs them."
             )
 
             statusCheckRow("Hooks installed", done: installed)
@@ -354,29 +354,13 @@ struct OnboardingWizard: View {
                     .foregroundStyle(.green)
                     .font(.app(.callout))
 
-                // Check for pre-existing sessions that won't have hooks
-                if count > 0 && !killed {
-                    Divider()
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label("\(count) \(assistant.displayName) session\(count == 1 ? "" : "s") running without hooks", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
-                            .font(.app(.callout))
-
-                        Text("These were started before hooks were installed and won't be tracked by Kanban. Kill them so they can be restarted with hooks.")
-                            .font(.app(.caption))
-                            .foregroundStyle(.secondary)
-
-                        Button("Kill All \(assistant.displayName) Sessions") {
-                            Task { await killRunningSessions(for: assistant) }
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(.orange)
-                    }
-                } else if killed {
-                    Label("Old sessions killed — restart them to get full tracking", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                        .font(.app(.callout))
+                // Sessions already running started without the hooks; nothing
+                // is killed for them (a `pkill` would take the user's own
+                // sessions and other apps with it).
+                if count > 0 && assistant != .claude {
+                    Text("\(count) \(assistant.displayName) session\(count == 1 ? " was" : "s were") already running. They are tracked once restarted.")
+                        .font(.app(.caption))
+                        .foregroundStyle(.secondary)
                 }
             } else {
                 Button("Install Hooks") {
@@ -420,15 +404,6 @@ struct OnboardingWizard: View {
         } catch {
             runningSessions[assistant] = 0
         }
-    }
-
-    private func killRunningSessions(for assistant: CodingAssistant) async {
-        _ = try? await ShellCommand.run(
-            "/usr/bin/pkill",
-            arguments: ["-f", assistant.cliCommand]
-        )
-        killedSessions.insert(assistant)
-        runningSessions[assistant] = 0
     }
 
     // MARK: - Step: Dependencies

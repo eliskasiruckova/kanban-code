@@ -4,6 +4,8 @@
 /// the macOS app's CodingAssistant entity, scoped to what the headless path needs.
 
 import { trustCodexDirectory } from "./codex-trust.js";
+import { kanbanClaudeLaunchArgs } from "../hooks.js";
+import { claudePermissionMode, codexPermissionArgs, PermissionLevel } from "../permissions.js";
 
 export type Runtime = "claude" | "codex";
 
@@ -21,8 +23,8 @@ export interface BuildArgsInput {
   slug: string;
   /// Resume an existing session rather than launching fresh.
   resume: boolean;
-  /// Skip permission/approval prompts (autonomous agents).
-  skipPermissions: boolean;
+  /// What the session may do without asking.
+  permissionLevel: PermissionLevel;
   /// Model alias/name, if pinned.
   model?: string;
 }
@@ -58,14 +60,18 @@ const claude: RuntimeSpec = {
   canResume: true,
   selfCompact: true,
   configDirName: ".claude",
-  buildArgs({ sessionId, slug, resume, skipPermissions, model }) {
+  buildArgs({ sessionId, slug, resume, permissionLevel, model }) {
     const args: string[] = [];
     // --name on both paths: a fresh session is born named, and a resume
     // re-asserts the slug so sessions created before naming existed pick
     // their name up on the next boot.
     if (resume) args.push("--resume", sessionId, "--name", slug);
     else args.push("--session-id", sessionId, "--name", slug);
-    if (skipPermissions) args.push("--dangerously-skip-permissions");
+    // Kanban's hooks, statusline and skill come with the session, never
+    // from ~/.claude. The session starts in its level, and bypass stays in
+    // the Shift+Tab cycle whatever level it starts in.
+    args.push(...kanbanClaudeLaunchArgs());
+    args.push("--permission-mode", claudePermissionMode(permissionLevel), "--allow-dangerously-skip-permissions");
     if (model) args.push("--model", model);
     return args;
   },
@@ -92,18 +98,17 @@ const codex: RuntimeSpec = {
   // answers the wrong question. A separator rather than any wording, so a
   // codex that rewrites its own UI text still names its sessions.
   readyMarker: "·",
-  buildArgs({ resume, skipPermissions, model }) {
+  buildArgs({ resume, permissionLevel, model }) {
     // --no-alt-screen keeps Codex inline so tmux send-keys paste works (no TUI
-    // alt-screen). The bypass flags are Codex's equivalent of Claude's
-    // --dangerously-skip-permissions; --dangerously-bypass-hook-trust skips the
-    // interactive hook-trust gate so our hooks run unattended. These are global
+    // alt-screen). The level picks Codex's sandbox and approval flags; in
+    // bypass, --dangerously-bypass-hook-trust also skips the interactive
+    // hook-trust gate so our hooks run unattended. These are global
     // flags and must come before the `resume` subcommand. With the startup
     // update check on, a newer codex release makes it ask whether to update
     // before it draws its composer, and nobody is there to answer.
     const args = ["-c", "check_for_update_on_startup=false", "--no-alt-screen"];
-    if (skipPermissions) {
-      args.push("--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust");
-    }
+    args.push(...codexPermissionArgs(permissionLevel));
+    if (permissionLevel === "bypass") args.push("--dangerously-bypass-hook-trust");
     if (resume) {
       // Continue the most recent session for the launch cwd. Codex filters
       // resume candidates by cwd, and each agent runs in its own workspace, so

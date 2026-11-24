@@ -28,6 +28,11 @@ import { generateKsuid } from "../ksuid.js";
 import { Link, ManualOverrides } from "../types.js";
 import { runtimeSpec, RuntimeSpec } from "./runtime.js";
 import { randomUUID } from "node:crypto";
+import { claudePermissionMode, DEFAULT_PERMISSION_LEVEL, PermissionLevel } from "../permissions.js";
+import { installHooks, kanbanClaudeLaunchArgs, writeRushClaudeWrapper } from "../hooks.js";
+import { kanbanHome } from "../paths.js";
+import { mkdirSync, writeFileSync, chmodSync, readFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
 
 export interface LaunchOptions {
   /// Working directory for the session (the agent's workspace / worktree root).
@@ -38,8 +43,8 @@ export interface LaunchOptions {
   env?: Record<string, string>;
   /// Model alias or full name.
   model?: string;
-  /// Autonomous agents skip permission prompts by default.
-  skipPermissions?: boolean;
+  /// What the session may do without asking. Default auto.
+  permissionLevel?: PermissionLevel;
   /// Override the agent binary (tests).
   bin?: string;
   /// Force a fresh session even if a prior one could be resumed. For ephemeral
@@ -92,7 +97,7 @@ export function ensureAgentSession(
 
   const spec = runtimeSpec(identity.runtime);
   const bin = opts.bin ?? spec.bin;
-  const skipPerms = opts.skipPermissions ?? true;
+  const permissionLevel = opts.permissionLevel ?? DEFAULT_PERMISSION_LEVEL;
 
   // An agent moving off rush: its host would run the same conversation next
   // to the tmux one.
@@ -129,7 +134,7 @@ export function ensureAgentSession(
       sessionId: launchIdentity.sessionId,
       slug: launchIdentity.slug,
       resume: sessionExists,
-      skipPermissions: skipPerms,
+      permissionLevel,
       model: opts.model,
     });
     action = sessionExists ? "resumed" : "launched";
@@ -149,6 +154,8 @@ export function ensureAgentSession(
     // Before the process starts, not after: a question the runtime asks on
     // its way up is one nothing here can answer.
     spec.prepareWorkspace?.(opts.cwd);
+    // The settings and plugin the claude command line points at.
+    if (identity.runtime === "claude") installHooks();
     const res = createTmuxSession(launchIdentity.tmuxName, opts.cwd, command, env);
     if (!res.ok) {
       throw new Error(`Failed to create tmux session "${identity.tmuxName}": ${res.error}`);
@@ -186,7 +193,7 @@ export function ensureRushAgentSession(
   identity: AgentIdentity,
   opts: LaunchOptions
 ): LaunchResult {
-  const skipPerms = opts.skipPermissions ?? true;
+  const permissionLevel = opts.permissionLevel ?? DEFAULT_PERMISSION_LEVEL;
   const existing = findCardByName(identity.cardName);
   const cardId = existing?.id ?? generateKsuid("card");
 
@@ -218,8 +225,10 @@ export function ensureRushAgentSession(
         resume,
         name: identity.slug,
         model: opts.model,
-        permissionMode: skipPerms ? "bypassPermissions" : undefined,
-        binary: opts.bin,
+        permissionMode: claudePermissionMode(permissionLevel),
+        // rush builds claude's own command line, so a wrapper adds Kanban's
+        // settings and plugin to it.
+        binary: rushClaudeWrapper(opts.bin ?? "claude"),
         env: {
           ...(opts.env ?? {}),
           KANBAN_SESSION_ID: sessionId,
@@ -250,6 +259,12 @@ export function ensureRushAgentSession(
     card,
     named: false,
   };
+}
+
+/// A script rush runs in place of claude, with Kanban's settings and plugin.
+export function rushClaudeWrapper(bin: string): string {
+  installHooks();
+  return writeRushClaudeWrapper(bin);
 }
 
 /// The host on the agent's stable session id when there is one, else the

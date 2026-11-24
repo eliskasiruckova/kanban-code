@@ -1,20 +1,21 @@
 import { test, describe, beforeEach, afterEach } from "node:test";
 import { strict as assert } from "node:assert";
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, statSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { installHooks, areHooksInstalled, HOOK_EVENTS } from "./hooks.js";
+import { installHooks, areHooksInstalled, kanbanClaudeLaunchArgs, HOOK_EVENTS } from "./hooks.js";
 
 describe("hook installer (sandboxed)", () => {
   let home: string;
   let claudeDir: string;
-  let settings: string;
+  let globalSettings: string;
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "kanban-hooks-home-"));
     claudeDir = mkdtempSync(join(tmpdir(), "kanban-hooks-claude-"));
-    settings = join(claudeDir, "settings.json");
+    globalSettings = join(claudeDir, "settings.json");
     process.env.KANBAN_CODE_HOME = home;
     process.env.CLAUDE_CONFIG_DIR = claudeDir;
   });
@@ -25,44 +26,101 @@ describe("hook installer (sandboxed)", () => {
     rmSync(claudeDir, { recursive: true, force: true });
   });
 
-  test("registers all events + statusline and deploys executable scripts", () => {
-    const r = installHooks();
-    const root = JSON.parse(readFileSync(settings, "utf-8"));
+  test("writes the per-launch settings: every event, the permission hook and the statusline", () => {
+    const r = installHooks({ skillSource: "/nonexistent" });
+    assert.equal(r.settingsPath, join(home, "claude-settings.json"));
+    const root = JSON.parse(readFileSync(r.settingsPath, "utf-8"));
     for (const event of HOOK_EVENTS) {
-      const cmds = root.hooks[event].flatMap((g: any) => g.hooks.map((h: any) => h.command));
-      assert.ok(cmds.includes(r.hookScriptPath), `${event} missing hook`);
+      assert.deepEqual(root.hooks[event], [{ matcher: "", hooks: [{ type: "command", command: join(home, "hook.sh") }] }]);
     }
-    assert.equal(root.statusLine.command, r.statuslinePath);
-    assert.ok(areHooksInstalled(undefined, r.hookScriptPath));
-    // scripts exist and are executable
-    assert.ok(statSync(r.hookScriptPath).mode & 0o111);
-    assert.ok(statSync(r.statuslinePath).mode & 0o111);
+    assert.deepEqual(root.hooks.PermissionRequest, [
+      { matcher: "", hooks: [{ type: "command", command: join(home, "permission-hook.sh") }] },
+    ]);
+    assert.deepEqual(root.statusLine, { type: "command", command: join(home, "statusline.sh") });
+    assert.equal(root.cleanupPeriodDays, 99999);
+    assert.equal(root.skipDangerousModePermissionPrompt, undefined);
+    assert.equal(root.hooks.PreToolUse, undefined, "no vault hook without its script");
+    assert.ok(areHooksInstalled());
+    for (const script of [r.hookScriptPath, r.statuslinePath, r.permissionHookPath]) {
+      assert.ok(statSync(script).mode & 0o111, `${script} executable`);
+    }
   });
 
-  test("is idempotent: no duplicate hook entries on repeat install", () => {
-    installHooks();
-    const r = installHooks();
-    const root = JSON.parse(readFileSync(settings, "utf-8"));
-    const stopHooks = root.hooks.Stop.flatMap((g: any) => g.hooks).filter(
-      (h: any) => h.command === r.hookScriptPath
-    );
-    assert.equal(stopHooks.length, 1);
+  test("never touches the user's own Claude settings", () => {
+    writeFileSync(globalSettings, JSON.stringify({ model: "opus" }));
+    installHooks({ skillSource: "/nonexistent" });
+    assert.equal(readFileSync(globalSettings, "utf-8"), JSON.stringify({ model: "opus" }));
+    rmSync(globalSettings);
+    installHooks({ skillSource: "/nonexistent" });
+    assert.ok(!existsSync(globalSettings));
   });
 
-  test("preserves unrelated settings and pre-existing hooks", () => {
-    mkdirSync(claudeDir, { recursive: true });
-    writeFileSync(
-      settings,
-      JSON.stringify({
-        model: "opus",
-        hooks: { Stop: [{ matcher: "", hooks: [{ type: "command", command: "/other/tool.sh" }] }] },
-      })
-    );
-    const r = installHooks();
-    const root = JSON.parse(readFileSync(settings, "utf-8"));
-    assert.equal(root.model, "opus");
-    const stopCmds = root.hooks.Stop.flatMap((g: any) => g.hooks.map((h: any) => h.command));
-    assert.ok(stopCmds.includes("/other/tool.sh"), "pre-existing hook preserved");
-    assert.ok(stopCmds.includes(r.hookScriptPath), "ours added");
+  test("lists the vault hook once the app has deployed its script", () => {
+    writeFileSync(join(home, "vault-hook.sh"), "#!/bin/sh\n");
+    const r = installHooks({ skillSource: "/nonexistent" });
+    const root = JSON.parse(readFileSync(r.settingsPath, "utf-8"));
+    assert.deepEqual(root.hooks.PreToolUse, [
+      { matcher: "Bash", hooks: [{ type: "command", command: join(home, "vault-hook.sh"), timeout: 900 }] },
+    ]);
+  });
+
+  test("keeps skipping the bypass warning once a machine asked for it", () => {
+    installHooks({ skillSource: "/nonexistent", skipDangerousPrompt: true });
+    const r = installHooks({ skillSource: "/nonexistent" });
+    assert.equal(JSON.parse(readFileSync(r.settingsPath, "utf-8")).skipDangerousModePermissionPrompt, true);
+  });
+
+  test("puts the kanban-code skill in the per-launch plugin", () => {
+    const source = join(home, "SKILL.src.md");
+    writeFileSync(source, "---\nname: kanban-code\n---\nhi\n");
+    const r = installHooks({ skillSource: source });
+    assert.equal(r.skillPath, join(home, "claude-plugin", "skills", "kanban-code", "SKILL.md"));
+    assert.equal(readFileSync(r.skillPath!, "utf-8"), "---\nname: kanban-code\n---\nhi\n");
+    const manifest = JSON.parse(readFileSync(join(home, "claude-plugin", ".claude-plugin", "plugin.json"), "utf-8"));
+    assert.equal(manifest.name, "kanban-code");
+    assert.deepEqual(kanbanClaudeLaunchArgs(), [
+      "--settings", join(home, "claude-settings.json"),
+      "--plugin-dir", join(home, "claude-plugin"),
+    ]);
+  });
+
+  test("is idempotent", () => {
+    const first = installHooks({ skillSource: "/nonexistent" });
+    const before = readFileSync(first.settingsPath, "utf-8");
+    installHooks({ skillSource: "/nonexistent" });
+    assert.equal(readFileSync(first.settingsPath, "utf-8"), before);
+  });
+});
+
+describe("permission hook", () => {
+  let home: string;
+  let script: string;
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "kanban-perm-"));
+    process.env.KANBAN_CODE_HOME = home;
+    script = installHooks({ skillSource: "/nonexistent" }).permissionHookPath;
+  });
+  afterEach(() => {
+    delete process.env.KANBAN_CODE_HOME;
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  const answer = (input: object) => execFileSync(script, { input: JSON.stringify(input), encoding: "utf-8" });
+
+  test("allows a tool only in bypass mode", () => {
+    assert.match(answer({ tool_name: "Bash", permission_mode: "bypassPermissions" }), /"behavior":"allow"/);
+  });
+
+  test("lets every other mode ask the user", () => {
+    for (const mode of ["default", "manual", "acceptEdits", "auto", "plan", "dontAsk"]) {
+      assert.equal(answer({ tool_name: "Bash", permission_mode: mode }), "", mode);
+    }
+    assert.equal(answer({ tool_name: "Bash" }), "");
+  });
+
+  test("leaves questions and plan approvals to the user even in bypass", () => {
+    for (const tool of ["AskUserQuestion", "ExitPlanMode"]) {
+      assert.equal(answer({ tool_name: tool, permission_mode: "bypassPermissions" }), "", tool);
+    }
   });
 });

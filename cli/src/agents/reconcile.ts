@@ -66,6 +66,7 @@ export function reconcileAgent(
   const launch = ensureAgentSession(agentIdentity(agent.slug, agent.runtime, agent.host), {
     cwd: workspace,
     model: agent.model,
+    permissionLevel: agent.permissionMode,
     bin: opts.bin,
   });
 

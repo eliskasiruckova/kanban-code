@@ -56,14 +56,14 @@ extension ContentView {
         }
     }
 
-    func executeLaunch(cardId: String, prompt: String, projectPath: String, worktreeName: String?, runRemotely: Bool = true, skipPermissions: Bool = true, commandOverride: String? = nil, images: [ImageAttachment] = [], assistant: CodingAssistant = .claude, serviceIdOverride: String? = nil, modelOverride: String? = nil, machineChoice: BoxdMachineChoice? = nil, focusCard: Bool = true, completion: ((String?) -> Void)? = nil) {
+    func executeLaunch(cardId: String, prompt: String, projectPath: String, worktreeName: String?, runRemotely: Bool = true, permissionLevel: PermissionLevel? = nil, commandOverride: String? = nil, images: [ImageAttachment] = [], assistant: CodingAssistant = .claude, serviceIdOverride: String? = nil, modelOverride: String? = nil, machineChoice: BoxdMachineChoice? = nil, focusCard: Bool = true, completion: ((String?) -> Void)? = nil) {
         engine.launch(
             cardId: cardId,
             prompt: prompt,
             projectPath: projectPath,
             worktreeName: worktreeName,
             runRemotely: runRemotely,
-            skipPermissions: skipPermissions,
+            permissionLevel: permissionLevel,
             commandOverride: commandOverride,
             images: images,
             assistant: assistant,
@@ -133,7 +133,6 @@ extension ContentView {
             executeResume(
                 cardId: cardId,
                 runRemotely: runRemotely,
-                skipPermissions: true,
                 commandOverride: nil,
                 assistant: targetAssistant
             )
@@ -171,7 +170,6 @@ extension ContentView {
             executeResume(
                 cardId: cardId,
                 runRemotely: runRemotely,
-                skipPermissions: true,
                 commandOverride: nil,
                 assistant: assistant
             )
@@ -247,11 +245,11 @@ extension ContentView {
         }
     }
 
-    func executeResume(cardId: String, runRemotely: Bool, skipPermissions: Bool = true, commandOverride: String?, assistant: CodingAssistant = .claude, serviceIdOverride: String? = nil, modelOverride: String? = nil, machineChoice: BoxdMachineChoice? = nil, focusCard: Bool = true) {
+    func executeResume(cardId: String, runRemotely: Bool, permissionLevel: PermissionLevel? = nil, commandOverride: String?, assistant: CodingAssistant = .claude, serviceIdOverride: String? = nil, modelOverride: String? = nil, machineChoice: BoxdMachineChoice? = nil, focusCard: Bool = true) {
         engine.resume(
             cardId: cardId,
             runRemotely: runRemotely,
-            skipPermissions: skipPermissions,
+            permissionLevel: permissionLevel,
             commandOverride: commandOverride,
             assistant: assistant,
             serviceIdOverride: serviceIdOverride,

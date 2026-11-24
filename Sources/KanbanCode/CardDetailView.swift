@@ -2303,7 +2303,7 @@ struct CardDetailView: View {
         if let sessionId = card.link.sessionLink?.sessionId {
             cmd += card.link.effectiveAssistant.resumeCommand(
                 sessionId: sessionId,
-                skipPermissions: false,
+                permissionLevel: card.link.permissionLevel ?? ContentView.defaultPermissionLevel,
                 modelOverride: card.link.modelOverride
             )
         } else {
