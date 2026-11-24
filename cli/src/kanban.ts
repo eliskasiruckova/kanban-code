@@ -63,6 +63,7 @@ import { announceToSlack, announceRawToSlack } from "./slack/announce.js";
 import { SlackClient } from "./slack/client.js";
 import { postToSlack } from "./slack/post.js";
 import type { KanbanColumn, Link } from "./types.js";
+import { needsWake } from "./types.js";
 import {
   createChannel,
   deleteChannel,
@@ -462,7 +463,7 @@ function deliveryModeOrExit(raw: string | undefined): DeliveryMode {
 async function queuePromptForCard(
   card: Link,
   message: string,
-  opts: { json?: boolean }
+  opts: { json?: boolean; waking?: boolean }
 ): Promise<void> {
   if (kanbanCodeIsRunning()) {
     const response = await submitSubagentRequest(
@@ -472,13 +473,21 @@ async function queuePromptForCard(
       console.error(`Failed: ${response.error ?? "unknown error"}`);
       process.exit(1);
     }
+  } else if (opts.waking) {
+    // Through the inbox, not links.json: the app wakes the card when it
+    // takes the request, also when it is started later.
+    enqueueForeignPrompt(card.id, message);
   } else if (!queueCardPrompt(card.id, message)) {
     console.error(`Card not found: ${card.id}`);
     process.exit(1);
   }
 
   if (opts.json) {
-    output({ cardId: card.id, mode: "queue", message, ok: true }, { json: true });
+    output({ cardId: card.id, mode: "queue", message, ok: true, ...(opts.waking ? { waking: true } : {}) }, { json: true });
+  } else if (opts.waking) {
+    console.log(kanbanCodeIsRunning()
+      ? `${card.name ?? card.id} was resting; waking it and sending your message.`
+      : `${card.name ?? card.id} is resting; your message goes out once Kanban Code starts and wakes it.`);
   } else {
     console.log(`Queued for ${card.name ?? card.id}`);
   }
@@ -560,6 +569,13 @@ program
 
     if (mode === "queue") {
       await queuePromptForCard(card, message, { json: opts.json });
+      return;
+    }
+
+    // A resting card has no Claude to paste into: the app wakes it and sends
+    // the queued message once Claude is ready.
+    if (needsWake(card)) {
+      await queuePromptForCard(card, message, { json: opts.json, waking: true });
       return;
     }
 

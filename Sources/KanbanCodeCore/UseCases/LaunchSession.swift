@@ -66,6 +66,14 @@ public final class LaunchSession: SessionLauncher, @unchecked Sendable {
         return sessionName
     }
 
+    /// A tmux session a resume of `sessionId` replaces: the primary of that
+    /// conversation, not one of the extra terminals named after it.
+    static func isStalePrimary(_ name: String, sessionId: String, sessionName: String) -> Bool {
+        if name == sessionName { return true }
+        guard name.contains(String(sessionId.prefix(8))) else { return false }
+        return name.wholeMatch(of: /.*-sh[0-9]+/) == nil
+    }
+
     public func resume(
         sessionId: String,
         projectPath: String,
@@ -79,14 +87,16 @@ public final class LaunchSession: SessionLauncher, @unchecked Sendable {
         service: APIService? = nil,
         modelOverride: String? = nil
     ) async throws -> String {
-        // Kill stale tmux session if one exists — we always want a fresh resume
-        let existing = try await tmux.listSessions()
-        if let match = existing.first(where: { $0.name.contains(String(sessionId.prefix(8))) }) {
-            try? await tmux.killSession(name: match.name)
-        }
-
         // Create new tmux session with resume command
         let sessionName = "\(assistant.cliCommand)-\(String(sessionId.prefix(8)))"
+
+        // Kill a stale session of this conversation — we always want a fresh
+        // resume — but never the card's extra terminals (`<primary>-shN`),
+        // whose names carry the same session id.
+        let existing = try await tmux.listSessions()
+        for stale in existing where Self.isStalePrimary(stale.name, sessionId: sessionId, sessionName: sessionName) {
+            try? await tmux.killSession(name: stale.name)
+        }
         let cmd: String
         if let commandOverride, !commandOverride.isEmpty {
             cmd = commandOverride

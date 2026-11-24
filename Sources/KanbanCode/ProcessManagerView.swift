@@ -9,6 +9,22 @@ struct ClaudeProcessInfo: Identifiable {
     let sessionId: String?
     let cardId: String?
     let cardTitle: String?
+    var program: String = ""
+    var rssMB: Int = 0
+    var uptime: String = ""
+}
+
+/// A card with a session, as Running Now lists it.
+struct RunningCardRow: Identifiable {
+    let id: String
+    let title: String
+    let state: String
+    let context: String
+    let branch: String
+    let subagents: Int
+    let backgroundTasks: Int
+    let terminals: Int
+    let keepRunning: Bool
 }
 
 struct WorktreeInfo: Identifiable {
@@ -28,18 +44,19 @@ struct ProcessManagerView: View {
     var onSelectCard: (_ cardId: String, _ terminalSession: String?) -> Void = { _, _ in }
 
     enum Tab: String, CaseIterable {
+        case cards = "Cards"
+        case claude = "Other Agents"
         case tmux = "Tmux"
-        case claude = "Claude"
         case worktrees = "Worktrees"
     }
 
-    @State private var selectedTab: Tab = .tmux
+    @State private var selectedTab: Tab = .cards
+    @State private var cardRows: [RunningCardRow] = []
     @State private var tmuxSessions: [TmuxSession] = []
     @State private var claudeProcesses: [ClaudeProcessInfo] = []
     @State private var worktreeInfos: [WorktreeInfo] = []
     @State private var isLoading = false
     @State private var selectedTmuxIds: Set<String> = []
-    @State private var selectedClaudeIds: Set<Int> = []
     @State private var selectedWorktreeIds: Set<String> = []
     @State private var removingWorktreeIds: Set<String> = []
 
@@ -67,6 +84,7 @@ struct ProcessManagerView: View {
             // Tab content
             Group {
                 switch selectedTab {
+                case .cards: cardsTab
                 case .tmux: tmuxTab
                 case .claude: claudeTab
                 case .worktrees: worktreesTab
@@ -91,11 +109,9 @@ struct ProcessManagerView: View {
                         }
                     }
                 } else if selectedTab == .claude {
-                    if !selectedClaudeIds.isEmpty {
-                        Button("Kill Selected (\(selectedClaudeIds.count))") {
-                            Task { await killSelectedClaude() }
-                        }
-                    }
+                    Text("Agents Kanban did not start. Kanban leaves them alone: stop them where they run.")
+                        .font(.app(.caption))
+                        .foregroundStyle(.secondary)
                 } else if selectedTab == .worktrees {
                     let actionableIds = selectedWorktreeIds.subtracting(removingWorktreeIds)
                     if !selectedWorktreeIds.isEmpty {
@@ -123,7 +139,7 @@ struct ProcessManagerView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
-        .frame(width: 680, height: 450)
+        .frame(width: 780, height: 480)
         .task { await loadAll() }
     }
 
@@ -131,8 +147,9 @@ struct ProcessManagerView: View {
 
     private func tabLabel(_ tab: Tab) -> String {
         switch tab {
+        case .cards: "Cards (\(cardRows.count))"
         case .tmux: "Tmux (\(tmuxSessions.count))"
-        case .claude: "Claude (\(claudeProcesses.count))"
+        case .claude: "Other Agents (\(claudeProcesses.count))"
         case .worktrees: "Worktrees (\(worktreeInfos.count))"
         }
     }
@@ -211,14 +228,17 @@ struct ProcessManagerView: View {
             .width(min: 80, ideal: 140)
 
             TableColumn("") { session in
-                Button {
-                    Task { await killTmuxSession(session) }
-                } label: {
-                    Image(systemName: "xmark.circle")
-                        .foregroundStyle(.secondary)
+                // Only Kanban's own sessions can be stopped from here.
+                if isOurSession(session) {
+                    Button {
+                        Task { await killTmuxSession(session) }
+                    } label: {
+                        Image(systemName: "xmark.circle")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Kill session")
                 }
-                .buttonStyle(.plain)
-                .help("Kill session")
             }
             .width(24)
         }
@@ -234,12 +254,26 @@ struct ProcessManagerView: View {
             if !claudeFound {
                 binaryNotFoundBanner("claude")
             }
-            Table(claudeProcesses, selection: $selectedClaudeIds) {
-            TableColumn("PID") { process in
-                Text("\(process.id)")
+            Table(claudeProcesses) {
+            TableColumn("Program") { process in
+                Text(process.program)
+                    .lineLimit(1)
+            }
+            .width(min: 60, ideal: 70)
+
+            TableColumn("Running for") { process in
+                Text(process.uptime)
+                    .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
-            .width(60)
+            .width(min: 70, ideal: 80)
+
+            TableColumn("Memory") { process in
+                Text("\(process.rssMB) MB")
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            .width(min: 60, ideal: 70)
 
             TableColumn("Command") { process in
                 Text(process.command)
@@ -276,6 +310,43 @@ struct ProcessManagerView: View {
             }
             .width(min: 80, ideal: 140)
         }
+        }
+    }
+
+    // MARK: - Cards Tab
+
+    private var cardsTab: some View {
+        Table(cardRows) {
+            TableColumn("Card") { row in
+                Button {
+                    onSelectCard(row.id, nil)
+                    isPresented = false
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(row.title).lineLimit(1)
+                        if row.keepRunning {
+                            Image(systemName: "infinity").font(.caption2).help("Keep running")
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+            .width(min: 140, ideal: 200)
+            TableColumn("State") { row in Text(row.state).foregroundStyle(.secondary) }
+                .width(min: 90, ideal: 110)
+            TableColumn("Context") { row in Text(row.context).foregroundStyle(.secondary).monospacedDigit() }
+                .width(min: 50, ideal: 60)
+            TableColumn("Branch") { row in Text(row.branch).foregroundStyle(.secondary).lineLimit(1) }
+                .width(min: 80, ideal: 140)
+            TableColumn("Background") { row in
+                let parts = [row.subagents > 0 ? "\(row.subagents) subagent\(row.subagents == 1 ? "" : "s")" : nil,
+                             row.backgroundTasks > 0 ? "\(row.backgroundTasks) task\(row.backgroundTasks == 1 ? "" : "s")" : nil,
+                             row.terminals > 0 ? "\(row.terminals) terminal\(row.terminals == 1 ? "" : "s")" : nil]
+                Text(parts.compactMap { $0 }.joined(separator: ", "))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .width(min: 100, ideal: 160)
         }
     }
 
@@ -334,6 +405,7 @@ struct ProcessManagerView: View {
         async let c: Void = loadClaude()
         async let w: Void = loadWorktrees()
         _ = await (t, c, w)
+        loadCards()
     }
 
     private func loadTmux() async {
@@ -341,7 +413,75 @@ struct ProcessManagerView: View {
     }
 
     private func loadClaude() async {
-        claudeProcesses = await discoverClaudeProcesses()
+        claudeProcesses = await discoverOtherAgents()
+    }
+
+    /// Every card with a session, live or resting.
+    private func loadCards() {
+        let state = store.state
+        cardRows = state.cards.compactMap { card -> RunningCardRow? in
+            let link = card.link
+            guard let sessionId = link.sessionLink?.sessionId,
+                  link.tmuxLink != nil || link.restingSince != nil else { return nil }
+            let live = link.tmuxLink.map { $0.isPrimaryDead != true && state.tmuxSessions.contains($0.sessionName) } ?? false
+            let stateText: String
+            if link.restingSince != nil {
+                stateText = "Resting"
+            } else if !live {
+                stateText = "Ended"
+            } else {
+                switch state.activityMap[sessionId] {
+                case .activelyWorking: stateText = "Working"
+                case .needsAttention:
+                    stateText = state.openAttentionRequests.contains { $0.cardId == card.id } ? "Waiting on you" : "Idle"
+                default: stateText = "Idle"
+                }
+            }
+            let context = ContextUsageReader.read(sessionId: sessionId).map { "\(Int($0.usedPercentage))%" } ?? ""
+            let background = live ? (link.sessionLink?.sessionPath).map {
+                IdleRestPolicy.openBackgroundTasks(transcript: IdleRestPolicy.transcriptTail(path: $0))
+            } ?? 0 : 0
+            let subagents = state.links.values.filter { child in
+                child.parentCardId == card.id
+                    && child.sessionLink.flatMap { state.activityMap[$0.sessionId] } == .activelyWorking
+            }.count
+            return RunningCardRow(
+                id: card.id, title: card.displayTitle, state: stateText, context: context,
+                branch: link.worktreeLink?.branch ?? "", subagents: subagents, backgroundTasks: background,
+                terminals: (link.tmuxLink?.extraSessions ?? []).filter { state.tmuxSessions.contains($0) }.count,
+                keepRunning: link.keepRunning == true)
+        }
+    }
+
+    /// Claude Code, Codex and Gemini processes no Kanban session runs.
+    private func discoverOtherAgents() async -> [ClaudeProcessInfo] {
+        let table = ProcessTree.table()
+        let kanbanSessions = Set(store.state.cards.flatMap { card -> [String] in
+            guard let tmux = card.link.tmuxLink else { return [] }
+            return [tmux.sessionName] + (tmux.extraSessions ?? [])
+        })
+        let kanbanPids = Set(ProcessTree.panePids().filter { kanbanSessions.contains($0.key) }.values
+            .flatMap { root in [root] + ProcessTree.descendants(of: root, in: table).map(\.pid) })
+        let agentNames: Set<String> = ["claude", "codex", "gemini"]
+        return table.compactMap { record -> ClaudeProcessInfo? in
+            guard !kanbanPids.contains(record.pid) else { return nil }
+            let name = record.programName
+            let node = name == "node" && agentNames.contains { record.command.contains("/\($0)") }
+            guard agentNames.contains(name) || node else { return nil }
+            // A helper an agent started (an MCP server, a hook) counts with its agent.
+            if let parent = table.first(where: { $0.pid == record.ppid }), agentNames.contains(parent.programName) { return nil }
+            return ClaudeProcessInfo(
+                id: Int(record.pid), command: record.command, sessionId: nil, cardId: nil, cardTitle: nil,
+                program: node ? (agentNames.first { record.command.contains("/\($0)") } ?? name) : name,
+                rssMB: record.rssKB / 1024, uptime: Self.uptime(record.elapsedSeconds))
+        }
+        .sorted { $0.rssMB > $1.rssMB }
+    }
+
+    private static func uptime(_ seconds: Int) -> String {
+        if seconds >= 86_400 { return "\(seconds / 86_400)d \(seconds % 86_400 / 3600)h" }
+        if seconds >= 3600 { return "\(seconds / 3600)h \(seconds % 3600 / 60)m" }
+        return "\(seconds / 60)m"
     }
 
     private func loadWorktrees() async {
@@ -362,51 +502,6 @@ struct ProcessManagerView: View {
             }
         }
         worktreeInfos = infos
-    }
-
-    // MARK: - Claude Process Discovery
-
-    private func discoverClaudeProcesses() async -> [ClaudeProcessInfo] {
-        // Use pgrep -fl to find claude processes directly — avoids pipe deadlock
-        // with large `ps -eo` output (>64KB pipe buffer).
-        guard let result = try? await ShellCommand.run(
-            "/usr/bin/pgrep", arguments: ["-fl", "claude"]
-        ), result.succeeded else { return [] }
-
-        var processes: [ClaudeProcessInfo] = []
-        for line in result.stdout.components(separatedBy: "\n") {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty else { continue }
-
-            let parts = trimmed.split(separator: " ", maxSplits: 1)
-            guard parts.count == 2, let pid = Int(parts[0]) else { continue }
-            let cmd = String(parts[1])
-
-            // Check that the command IS claude, not just mentions it as an arg
-            let executable = cmd.split(separator: " ").first.map(String.init) ?? ""
-            let isClaude = executable == "claude" || executable.hasSuffix("/claude")
-            let isClaudeNode = cmd.hasPrefix("node ") && cmd.contains("/claude")
-            guard isClaude || isClaudeNode else { continue }
-
-            // Extract --resume <sessionId> if present
-            var sessionId: String?
-            if let range = cmd.range(of: "--resume ") {
-                let afterResume = cmd[range.upperBound...]
-                sessionId = String(afterResume.prefix(while: { !$0.isWhitespace }))
-            }
-
-            // Match to card
-            let (cardId, cardTitle) = cardForSession(sessionId)
-
-            processes.append(ClaudeProcessInfo(
-                id: pid,
-                command: cmd,
-                sessionId: sessionId,
-                cardId: cardId,
-                cardTitle: cardTitle
-            ))
-        }
-        return processes
     }
 
     // MARK: - Card Matching
@@ -467,8 +562,9 @@ struct ProcessManagerView: View {
 
     // MARK: - Tmux Actions
 
+    /// A session one of Kanban's cards runs, under whatever name.
     private func isOurSession(_ session: TmuxSession) -> Bool {
-        session.name.contains("card_")
+        tabInfo(for: session.name).cardId != nil
     }
 
     private func killTmuxSession(_ session: TmuxSession) async {
@@ -518,18 +614,6 @@ struct ProcessManagerView: View {
                 return
             }
         }
-    }
-
-    // MARK: - Claude Actions
-
-    private func killSelectedClaude() async {
-        for pid in selectedClaudeIds {
-            kill(Int32(pid), SIGTERM)
-        }
-        selectedClaudeIds.removeAll()
-        // Brief delay for processes to exit
-        try? await Task.sleep(for: .milliseconds(500))
-        await loadClaude()
     }
 
     // MARK: - Worktree Actions

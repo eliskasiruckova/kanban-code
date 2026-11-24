@@ -22,6 +22,9 @@ public final class MasterEngine {
     /// a transcript push); a second one for the same card must not start.
     var resumingCards: Set<String> = []
 
+    /// Resting cards being woken; their queued prompts go out once ready.
+    var wakingCards: Set<String> = []
+
     /// Self-compact bookkeeping, by session id.
     var selfCompactTriggeredThresholds: [String: Set<Int>] = [:]
     var selfCompactPolicySignatures: [String: String] = [:]

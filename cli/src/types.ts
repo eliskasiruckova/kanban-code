@@ -145,6 +145,29 @@ export interface Link {
   isLaunching?: boolean;
   /** Machine id of the master that runs this card. Missing means this machine. */
   ownerMachine?: string;
+  /**
+   * ISO-8601 time the app stopped the card's idle Claude. Present means the
+   * card is resting: a message to it wakes it (through the app) first.
+   */
+  restingSince?: string | null;
+  /** The card never rests on its own. */
+  keepRunning?: boolean;
+}
+
+/** A card the app stopped while idle; it wakes on the next message. */
+export function isResting(link: Pick<Link, "restingSince">): boolean {
+  return typeof link.restingSince === "string" && link.restingSince.length > 0;
+}
+
+/**
+ * Whether a message to the card has to wake it first: it rests, or it ran
+ * once (it has a conversation) but its Claude is gone. A card that never ran
+ * has nothing to wake.
+ */
+export function needsWake(link: Pick<Link, "restingSince" | "sessionLink" | "tmuxLink">): boolean {
+  if (isResting(link)) return true;
+  if (!link.sessionLink) return false;
+  return !link.tmuxLink?.sessionName || link.tmuxLink.isPrimaryDead === true;
 }
 
 export interface TmuxSession {
@@ -201,6 +224,9 @@ export interface CardSummary {
   sessionId?: string;
   tmuxSession?: string;
   tmuxAlive: boolean;
+  /** The app stopped the card's idle Claude; a message wakes it. */
+  resting: boolean;
+  keepRunning?: boolean;
   worktree?: string;
   branch?: string;
   prs: { number: number; status?: PRStatus; url?: string }[];

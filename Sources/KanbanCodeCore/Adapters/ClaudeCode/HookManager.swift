@@ -303,6 +303,12 @@ public enum HookManager {
             extra=",\\"source\\":\\"$start_source\\""
         fi
     fi
+    # The permission mode the session is in now (Shift+Tab changes it): a
+    # card that rests starts again in the same one.
+    permission_mode=$(echo "$input" | grep -o '"permission_mode":"[^"]*"' | head -1 | cut -d'"' -f4 || true)
+    if [ -n "$permission_mode" ]; then
+        extra="$extra,\\"permissionMode\\":\\"$permission_mode\\""
+    fi
     # A Notification carries its type (permission_prompt, idle_prompt, ...)
     # and text; the whole payload goes along, base64 so quotes survive.
     if [ "$hook_event" = "Notification" ]; then

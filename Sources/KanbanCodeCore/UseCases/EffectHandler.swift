@@ -26,6 +26,13 @@ public actor EffectHandler {
         channelsHome = route
     }
 
+    /// Starts a resting card again (`MasterEngine.wake`).
+    private var cardWaker: (@Sendable (String) async -> Void)?
+
+    public func setCardWaker(_ waker: (@Sendable (String) async -> Void)?) {
+        cardWaker = waker
+    }
+
     /// Delivers attention requests to the Mac and the phone.
     private var attentionDelivery: (any AttentionDelivering)?
 
@@ -257,6 +264,9 @@ public actor EffectHandler {
 
         case .recordHumanMessage(let cardId, let text, let at, let sessionId):
             humanMessageLog.append(cardId: cardId, HumanMessageRecord(at: at, text: text, sessionId: sessionId))
+
+        case .wakeCard(let cardId):
+            await cardWaker?(cardId)
 
         case .sendPromptToTmux(let sessionName, let promptBody, let assistant, let human):
             await acquireSend(sessionName)

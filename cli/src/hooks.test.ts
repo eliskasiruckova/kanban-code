@@ -124,3 +124,32 @@ describe("permission hook", () => {
     }
   });
 });
+
+describe("hook script records the permission mode", () => {
+  let home: string;
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "kanban-hooks-mode-"));
+    process.env.KANBAN_CODE_HOME = home;
+    process.env.CLAUDE_CONFIG_DIR = home;
+  });
+  afterEach(() => {
+    delete process.env.KANBAN_CODE_HOME;
+    delete process.env.CLAUDE_CONFIG_DIR;
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  function run(payload: string): void {
+    execFileSync(join(home, "hook.sh"), [], { input: payload, env: { ...process.env, KANBAN_CODE_HOME: home, KANBAN_SESSION_ID: "" } });
+  }
+
+  test("adds permissionMode when the payload has one, and only then", () => {
+    installHooks({ skillSource: "/nonexistent" });
+    run('{"session_id":"abc","hook_event_name":"Stop","transcript_path":"/t.jsonl","permission_mode":"acceptEdits"}');
+    run('{"session_id":"abc","hook_event_name":"Stop","transcript_path":"/t.jsonl"}');
+    const [withMode, without] = readFileSync(join(home, "hook-events.jsonl"), "utf-8").trim().split("\n").map((l) => JSON.parse(l));
+    assert.equal(withMode.permissionMode, "acceptEdits");
+    assert.equal(withMode.event, "Stop");
+    assert.equal(without.permissionMode, undefined);
+    assert.equal(without.sessionId, "abc");
+  });
+});

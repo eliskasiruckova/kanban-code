@@ -160,6 +160,7 @@ final class ServerMaster {
         let effectHandler = self.effectHandler
         Task { await effectHandler.setAttentionDelivery(center) }
         let engine = self.engine
+        Task { await effectHandler.setCardWaker { [weak engine] cardId in await engine?.wake(cardId: cardId) } }
         orchestrator.onAttentionHook = { event in
             await MainActor.run { engine.handleAttentionHook(event) }
         }
@@ -210,6 +211,7 @@ final class ServerMaster {
         Task { await engine.runSelfCompactMonitor() }
         Task { await engine.runSessionModelMonitor() }
         Task { await engine.runRushTokenMonitor() }
+        Task { await engine.runIdleRestMonitor() }
         Task { await engine.runOwnershipLoop() }
         Task { await engine.monitorSubagentCommands() }
         Task { await engine.runConversationWatcher() }

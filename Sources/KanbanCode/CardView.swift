@@ -70,6 +70,20 @@ struct CardView: View {
                     .font(.app(.caption2))
                     .foregroundStyle(.tertiary)
 
+                if card.link.restingSince != nil {
+                    // Claude stopped while idle; using the card starts it again.
+                    Label("Resting", systemImage: "moon.zzz")
+                        .font(.app(.caption2))
+                        .foregroundStyle(.tertiary)
+                        .help(card.link.restNote ?? "Claude stopped while idle to save memory. Open the card and continue, or send it a message.")
+                }
+                if card.link.keepRunning == true {
+                    Image(systemName: "infinity")
+                        .font(.app(.caption2))
+                        .foregroundStyle(.tertiary)
+                        .help("Keep running: this card never rests")
+                }
+
                 Spacer()
 
                 CardBadgesRow(card: card)

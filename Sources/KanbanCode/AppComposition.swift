@@ -187,7 +187,13 @@ final class AppComposition {
         WindowSnapshots.start()
         // Channels live on the channels home when it is another master.
         Task { await effectHandler.setChannelsHome { [weak engine] in await engine?.channelsHomeRoute() } }
+        Task { await effectHandler.setCardWaker { [weak engine] cardId in await engine?.wake(cardId: cardId) } }
         Task { await engine.runChannelsMirror() }
+        NotificationCenter.default.addObserver(forName: .setCardKeepRunning, object: nil, queue: .main) { [weak boardStore] note in
+            guard let cardId = note.userInfo?["cardId"] as? String,
+                  let keep = note.userInfo?["keepRunning"] as? Bool else { return }
+            MainActor.assumeIsolated { boardStore?.dispatch(.setKeepRunning(cardId: cardId, keepRunning: keep)) }
+        }
         NotificationCenter.default.addObserver(forName: .kanbanCodeSettingsChanged, object: nil, queue: .main) { _ in
             let peers = Self.readPeers()
             Task { await peerSync.setPeers(peers) }
@@ -343,6 +349,7 @@ final class AppComposition {
             return last.flatMap { ContentView.loadEnabledAssistants().contains($0) ? $0 : nil } ?? .claude
         }
         platform.defaultPermissionLevel = { ContentView.defaultPermissionLevel }
+        platform.notifier = MacOSNotificationClient()
         platform.terminalCommand = { session in AppServices.terminalCommand(forSession: session) }
         platform.peerTerminalCommand = { machineId, cardId, session in
             AppServices.peerTerminalCommand(machineId: machineId, cardId: cardId, session: session)

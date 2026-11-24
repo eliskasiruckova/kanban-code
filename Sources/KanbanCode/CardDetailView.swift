@@ -1209,6 +1209,8 @@ struct CardDetailView: View {
             resumeButton("Resume machine", action: onResumeMachine)
         case .ended, .failed:
             resumeButton("Resume \(card.link.effectiveAssistant.displayName)", action: onResume)
+        case .resting:
+            resumeButton("Continue", action: onResume)
         default:
             EmptyView()
         }

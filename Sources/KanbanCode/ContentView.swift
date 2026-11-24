@@ -1492,6 +1492,9 @@ struct ContentView: View {
             .task(id: "rush-token-monitor") {
                 await engine.runRushTokenMonitor()
             }
+            .task(id: "idle-rest-monitor") {
+                await engine.runIdleRestMonitor()
+            }
             .onReceive(NotificationCenter.default.publisher(for: .kanbanCodeChannelsChanged).receive(on: RunLoop.main)) { _ in
                 store.dispatch(.refreshChannels)
                 channelsWatcher.syncChannelLogs(store.state.channels.map(\.name))
@@ -1739,6 +1742,13 @@ struct ContentView: View {
                             expandedActionsMenu(for: card)
                         }
                     }
+                }
+
+                ToolbarItem(placement: .primaryAction) {
+                    Button { showProcessManager = true } label: {
+                        Image(systemName: "waveform.path.ecg")
+                    }
+                    .help("Running Now: every card's session, background task and other agent on this Mac")
                 }
 
                 ToolbarItem(placement: .primaryAction) {
@@ -2101,7 +2111,7 @@ struct ContentView: View {
                 showAddFromPath = true
             }
 
-            Button("Process Manager...") {
+            Button("Running Now...") {
                 showProcessManager = true
             }
 

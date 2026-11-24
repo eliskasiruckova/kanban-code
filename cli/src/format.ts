@@ -72,8 +72,11 @@ export function formatCardSummary(card: CardSummary): string {
   }
   if (card.project) meta.push(card.project);
   if (card.tmuxSession) {
-    meta.push(`tmux:${card.tmuxSession}${card.tmuxAlive ? "" : " (dead)"}`);
+    meta.push(`tmux:${card.tmuxSession}${card.tmuxAlive ? "" : card.resting ? " (resting)" : " (dead)"}`);
+  } else if (card.resting) {
+    meta.push("resting");
   }
+  if (card.keepRunning) meta.push("keep-running");
   if (card.branch) meta.push(`branch:${card.branch}`);
   for (const pr of card.prs) {
     meta.push(`PR#${pr.number}${pr.status ? `(${pr.status})` : ""}`);
@@ -148,7 +151,7 @@ export function formatCardDetail(card: CardDetail): string {
   if (card.tmuxSession) {
     lines.push(`--- Terminal ---`);
     lines.push(
-      `  Primary: ${card.tmuxSession} ${card.tmuxAlive ? "(alive)" : "(dead)"}`
+      `  Primary: ${card.tmuxSession} ${card.tmuxAlive ? "(alive)" : card.resting ? "(resting: a message wakes it)" : "(dead)"}`
     );
     for (const extra of card.extraTmuxSessions) {
       lines.push(`  Extra: ${extra}`);

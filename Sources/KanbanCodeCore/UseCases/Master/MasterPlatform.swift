@@ -73,6 +73,8 @@ public struct MasterPlatform: Sendable {
     /// The permission level a card starts at when neither the launch nor
     /// the card chose one.
     public var defaultPermissionLevel: @MainActor @Sendable () -> PermissionLevel = { .default }
+    /// Tells the user about what the idle monitor stopped; nil to only log it.
+    public var notifier: (any NotifierPort)?
     /// The command a remote terminal viewer runs for a session, when the
     /// platform has its own; nil for `rush open <id>` or
     /// `tmux attach`.

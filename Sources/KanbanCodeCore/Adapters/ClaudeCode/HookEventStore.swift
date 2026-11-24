@@ -72,6 +72,27 @@ public actor HookEventStore {
         return events
     }
 
+    /// The permission mode the last event of `sessionId` reported, read
+    /// from the tail of the events file; nil when none did.
+    public nonisolated static func lastPermissionMode(sessionId: String, basePath: String? = nil) -> String? {
+        let base = basePath ?? (NSHomeDirectory() as NSString).appendingPathComponent(".kanban-code")
+        let path = (base as NSString).appendingPathComponent("hook-events.jsonl")
+        guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
+        defer { try? handle.close() }
+        let size = handle.seekToEndOfFile()
+        let window: UInt64 = 512 * 1024
+        handle.seek(toFileOffset: size > window ? size - window : 0)
+        guard let text = String(data: handle.readDataToEndOfFile(), encoding: .utf8) else { return nil }
+        for line in text.split(separator: "\n").reversed() where line.contains(sessionId) {
+            guard let data = line.data(using: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  obj["sessionId"] as? String == sessionId,
+                  let mode = obj["permissionMode"] as? String, !mode.isEmpty else { continue }
+            return mode
+        }
+        return nil
+    }
+
     /// Read all events (for initial load).
     public func readAllEvents() throws -> [HookEvent] {
         lastReadOffset = 0

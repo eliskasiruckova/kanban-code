@@ -26,6 +26,7 @@ import {
   CardDetail,
   TranscriptTurn,
   KanbanColumn,
+  isResting,
 } from "./types.js";
 import { linksPath, settingsPath, contextDir, claudeProjectsDir } from "./paths.js";
 import { ensureSessionDir, missingSessionDirMessage } from "./git.js";
@@ -852,6 +853,8 @@ export function toCardSummary(
     sessionId: link.sessionLink?.sessionId,
     tmuxSession: tmuxName,
     tmuxAlive: tmuxName ? liveTmux.has(tmuxName) : false,
+    resting: isResting(link),
+    ...(link.keepRunning ? { keepRunning: true } : {}),
     worktree: link.worktreeLink?.path,
     branch: link.worktreeLink?.branch,
     prs: (link.prLinks || []).map((pr) => ({

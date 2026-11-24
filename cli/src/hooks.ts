@@ -52,6 +52,9 @@ input=$(cat)
 session_id=$(echo "$input" | grep -o '"session_id":"[^"]*"' | head -1 | cut -d'"' -f4)
 hook_event=$(echo "$input" | grep -o '"hook_event_name":"[^"]*"' | head -1 | cut -d'"' -f4)
 transcript=$(echo "$input" | grep -o '"transcript_path":"[^"]*"' | head -1 | cut -d'"' -f4)
+# The session's live permission mode (Shift+Tab changes it), so a card the app
+# stops while idle starts again in the same mode.
+permission_mode=$(echo "$input" | grep -o '"permission_mode":"[^"]*"' | head -1 | cut -d'"' -f4 || true)
 
 if [ -z "$session_id" ]; then
     session_id=$(echo "$input" | grep -o '"sessionId":"[^"]*"' | head -1 | cut -d'"' -f4)
@@ -73,9 +76,14 @@ if [ "$hook_event" = "UserPromptSubmit" ] || [ "$hook_event" = "Notification" ];
     payload_b64=$(printf '%s' "$input" | base64 | tr -d '\\n')
 fi
 
+mode_field=""
+if [ -n "$permission_mode" ]; then
+    mode_field=",\\"permissionMode\\":\\"$permission_mode\\""
+fi
+
 timestamp=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-printf '{"sessionId":"%s","event":"%s","timestamp":"%s","transcriptPath":"%s","payloadB64":"%s"}\\n' \\
-    "$session_id" "$hook_event" "$timestamp" "$transcript" "$payload_b64" >> "$EVENTS_FILE"
+printf '{"sessionId":"%s","event":"%s","timestamp":"%s","transcriptPath":"%s","payloadB64":"%s"%s}\\n' \\
+    "$session_id" "$hook_event" "$timestamp" "$transcript" "$payload_b64" "$mode_field" >> "$EVENTS_FILE"
 `;
 
 /// Captures Claude Code's context/token usage per session into

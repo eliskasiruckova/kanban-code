@@ -218,6 +218,19 @@ public struct Link: Identifiable, Codable, Sendable, Equatable {
     /// launched; nil for the global default.
     public var permissionLevel: PermissionLevel?
 
+    /// Since when the card rests: its Claude was stopped after being idle
+    /// and starts again from the transcript when the card is used. Nil
+    /// while it runs, or once it ended any other way.
+    public var restingSince: Date?
+
+    /// What stopping it ended, when that was more than Claude itself
+    /// ("Stopped `pnpm dev` and 1 terminal: inactive for 24h").
+    public var restNote: String?
+
+    /// The card never rests: for a session running loops, monitors or
+    /// servers the user wants kept.
+    public var keepRunning: Bool?
+
     /// Optional first self-compact nudge threshold selected for this card.
     /// When set, it replaces the global rules and forces `/compact` 200k later.
     public var selfCompactContextThresholdTokens: Int?
@@ -472,6 +485,9 @@ public struct Link: Identifiable, Codable, Sendable, Equatable {
         parentCardId: String? = nil,
         modelOverride: String? = nil,
         permissionLevel: PermissionLevel? = nil,
+        restingSince: Date? = nil,
+        restNote: String? = nil,
+        keepRunning: Bool? = nil,
         selfCompactContextThresholdTokens: Int? = nil,
         sessionLink: SessionLink? = nil,
         tmuxLink: TmuxLink? = nil,
@@ -514,6 +530,9 @@ public struct Link: Identifiable, Codable, Sendable, Equatable {
         self.parentCardId = parentCardId
         self.modelOverride = modelOverride
         self.permissionLevel = permissionLevel
+        self.restingSince = restingSince
+        self.restNote = restNote
+        self.keepRunning = keepRunning
         self.selfCompactContextThresholdTokens = selfCompactContextThresholdTokens
         self.sessionLink = sessionLink
         self.tmuxLink = tmuxLink
@@ -547,7 +566,7 @@ public struct Link: Identifiable, Codable, Sendable, Equatable {
         // Card-level
         case id, name, projectPath, column, createdAt, updatedAt, lastActivity, lastOpenedAt
         case manualOverrides, manuallyArchived, source, promptBody, promptImagePaths, parentCardId, modelOverride
-        case permissionLevel, selfCompactContextThresholdTokens
+        case permissionLevel, restingSince, restNote, keepRunning, selfCompactContextThresholdTokens
         case isRemote, remote, isLaunching, launchedAt, sortOrder, pinnedAt, pinnedSortOrder
         case discoveredBranches, discoveredRepos, assistant, apiServiceId, headless
         case ownerMachine, rev, ownerRev, fieldRevs, migrating, deletedAt
@@ -578,6 +597,9 @@ public struct Link: Identifiable, Codable, Sendable, Equatable {
         parentCardId = try c.decodeIfPresent(String.self, forKey: .parentCardId)
         modelOverride = try c.decodeIfPresent(String.self, forKey: .modelOverride)
         permissionLevel = try? c.decodeIfPresent(PermissionLevel.self, forKey: .permissionLevel)
+        restingSince = try c.decodeIfPresent(Date.self, forKey: .restingSince)
+        restNote = try c.decodeIfPresent(String.self, forKey: .restNote)
+        keepRunning = try c.decodeIfPresent(Bool.self, forKey: .keepRunning)
         selfCompactContextThresholdTokens = try c.decodeIfPresent(Int.self, forKey: .selfCompactContextThresholdTokens)
         isRemote = try c.decodeIfPresent(Bool.self, forKey: .isRemote) ?? false
         remote = try? c.decodeIfPresent(RemoteLink.self, forKey: .remote)
@@ -687,6 +709,9 @@ public struct Link: Identifiable, Codable, Sendable, Equatable {
         try c.encodeIfPresent(parentCardId, forKey: .parentCardId)
         try c.encodeIfPresent(modelOverride, forKey: .modelOverride)
         try c.encodeIfPresent(permissionLevel, forKey: .permissionLevel)
+        try c.encodeIfPresent(restingSince, forKey: .restingSince)
+        try c.encodeIfPresent(restNote, forKey: .restNote)
+        try c.encodeIfPresent(keepRunning, forKey: .keepRunning)
         try c.encodeIfPresent(selfCompactContextThresholdTokens, forKey: .selfCompactContextThresholdTokens)
         try c.encode(isRemote, forKey: .isRemote)
         try c.encodeIfPresent(remote, forKey: .remote)

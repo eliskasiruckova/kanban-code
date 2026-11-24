@@ -293,6 +293,7 @@ describe("subagent list presentation", () => {
       selfCompactContextThresholdTokens: 250_000,
       subagentDepth: 1,
       tmuxAlive: true,
+      resting: false,
       prs: [],
       queuedPrompts: 0,
       isRemote: false,

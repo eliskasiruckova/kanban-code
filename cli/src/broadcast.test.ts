@@ -557,3 +557,108 @@ describe("foreign cards", () => {
     assert.equal(result.error, "mac-1 refused: owner offline");
   });
 });
+
+describe("resting cards", () => {
+  let previousHome: string | undefined;
+  let kanbanHomeDir: string;
+
+  beforeEach(() => {
+    base = tmp();
+    previousHome = process.env.KANBAN_CODE_HOME;
+    kanbanHomeDir = join(base, "kanban-home");
+    process.env.KANBAN_CODE_HOME = kanbanHomeDir;
+    mkdirSync(kanbanHomeDir, { recursive: true });
+  });
+  afterEach(() => {
+    if (previousHome === undefined) delete process.env.KANBAN_CODE_HOME;
+    else process.env.KANBAN_CODE_HOME = previousHome;
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  function inboxRequests(): any[] {
+    const dir = join(kanbanHomeDir, "commands", "inbox");
+    if (!existsSync(dir)) return [];
+    return readdirSync(dir)
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => JSON.parse(readFileSync(join(dir, f), "utf-8")));
+  }
+
+  function resting(link: Link): Link {
+    return { ...link, restingSince: "2026-11-24T10:00:00Z", sessionLink: { sessionId: "sid-b" } } as Link;
+  }
+
+  test("a resting channel member is woken with the same text a live one gets", () => {
+    createChannel("general", {}, base);
+    joinChannel("general", { cardId: "card_A", handle: "alice" }, base);
+    joinChannel("general", { cardId: "card_B", handle: "bob" }, base);
+    const links = [mkLink("card_A", "session-a"), resting(mkLink("card_B", "session-b"))];
+    const pasted: string[] = [];
+    const { result } = sendAndFanOut(
+      "general",
+      { cardId: "card_A", handle: "alice" },
+      "hello",
+      links,
+      base,
+      { sender: (s) => { pasted.push(s); return { ok: true }; }, liveSessionProbe: () => false }
+    );
+    assert.deepEqual(pasted, [], "nothing is pasted into a resting card's dead pane");
+    const [request, ...rest] = inboxRequests();
+    assert.equal(rest.length, 0);
+    assert.equal(request.operation, "enqueuePrompt");
+    assert.equal(request.cardId, "card_B");
+    assert.equal(request.prompt, "[Message from #general @alice]: hello");
+    assert.deepEqual(result.delivered, [{ handle: "bob", waking: true }]);
+    assert.equal(result.skippedOffline.length, 0);
+  });
+
+  test("a card whose Claude is gone but has a conversation wakes too", () => {
+    createChannel("general", {}, base);
+    joinChannel("general", { cardId: "card_A", handle: "alice" }, base);
+    joinChannel("general", { cardId: "card_B", handle: "bob" }, base);
+    const gone = { ...mkLink("card_B", "session-b"), tmuxLink: undefined, sessionLink: { sessionId: "sid-b" } } as Link;
+    const { result } = sendAndFanOut(
+      "general",
+      { cardId: "card_A", handle: "alice" },
+      "ping",
+      [mkLink("card_A", "session-a"), gone],
+      base,
+      { sender: () => ({ ok: true }), liveSessionProbe: () => true }
+    );
+    assert.equal(inboxRequests().length, 1);
+    assert.deepEqual(result.delivered, [{ handle: "bob", waking: true }]);
+  });
+
+  test("a card that never ran is still offline, not woken", () => {
+    createChannel("general", {}, base);
+    joinChannel("general", { cardId: "card_A", handle: "alice" }, base);
+    joinChannel("general", { cardId: "card_B", handle: "bob" }, base);
+    const never = { ...mkLink("card_B", "session-b"), tmuxLink: undefined } as Link;
+    const { result } = sendAndFanOut(
+      "general",
+      { cardId: "card_A", handle: "alice" },
+      "ping",
+      [mkLink("card_A", "session-a"), never],
+      base,
+      { sender: () => ({ ok: true }), liveSessionProbe: () => true }
+    );
+    assert.equal(inboxRequests().length, 0);
+    assert.equal(result.skippedOffline[0].handle, "bob");
+  });
+
+  test("a DM to a resting card wakes it", () => {
+    const links = [mkLink("card_A", "session-a"), resting(mkLink("card_B", "session-b"))];
+    const r = sendDirectMessage(
+      { cardId: "card_A", handle: "alice" },
+      { cardId: "card_B", handle: "bob" },
+      "privately",
+      links,
+      base,
+      { sender: () => ({ ok: false, error: "should not paste" }), liveSessionProbe: () => false }
+    );
+    assert.equal(r.delivered, true);
+    assert.equal(r.waking, true);
+    const [request] = inboxRequests();
+    assert.equal(request.cardId, "card_B");
+    assert.equal(request.prompt, "[DM from @alice]: privately");
+  });
+});

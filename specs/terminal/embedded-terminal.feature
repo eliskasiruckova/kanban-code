@@ -256,3 +256,9 @@ Feature: Embedded Terminal Emulator
     When I click "Copy tmux command"
     Then `tmux attach-session -t feat-login` should be copied to clipboard
     And I can paste it in iTerm, Terminal.app, or any terminal
+
+  Scenario: A resting card shows Continue instead of Resume
+    Given a card that rests (see specs/sessions/idle-rest.feature)
+    When I open it
+    Then its transcript shows with "Resting. Click here or send a message to continue."
+    And "Continue" resumes it with no dialog

@@ -12,6 +12,8 @@ public struct Settings: Codable, Sendable {
     /// Settings of the boxd remote mode.
     public var boxd: BoxdSettings?
     public var sessionTimeout: SessionTimeoutSettings
+    /// When idle cards rest and forgotten programs stop.
+    public var idleRest: IdleRestSettings
     public var promptTemplate: String
     public var githubIssuePromptTemplate: String
     public var columnOrder: [KanbanCodeColumn]
@@ -44,6 +46,7 @@ public struct Settings: Codable, Sendable {
         remoteMode: RemoteMode = .ssh,
         boxd: BoxdSettings? = nil,
         sessionTimeout: SessionTimeoutSettings = SessionTimeoutSettings(),
+        idleRest: IdleRestSettings = IdleRestSettings(),
         promptTemplate: String = "",
         githubIssuePromptTemplate: String = "#${number}: ${title}\n\n${body}",
         columnOrder: [KanbanCodeColumn] = KanbanCodeColumn.allCases,
@@ -67,6 +70,7 @@ public struct Settings: Codable, Sendable {
         self.remoteMode = remoteMode
         self.boxd = boxd
         self.sessionTimeout = sessionTimeout
+        self.idleRest = idleRest
         self.promptTemplate = promptTemplate
         self.githubIssuePromptTemplate = githubIssuePromptTemplate
         self.columnOrder = columnOrder
@@ -84,7 +88,7 @@ public struct Settings: Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case projects, globalView, github, notifications, remote, remoteMode, boxd, sessionTimeout
+        case projects, globalView, github, notifications, remote, remoteMode, boxd, sessionTimeout, idleRest
         case promptTemplate, githubIssuePromptTemplate, columnOrder, hasCompletedOnboarding, defaultAssistant
         case enabledAssistants
         case apiServices, defaultAPIServiceIds
@@ -120,6 +124,7 @@ public struct Settings: Codable, Sendable {
             remoteMode = .ssh
         }
         sessionTimeout = (try? container.decodeIfPresent(SessionTimeoutSettings.self, forKey: .sessionTimeout)) ?? SessionTimeoutSettings()
+        idleRest = (try? container.decodeIfPresent(IdleRestSettings.self, forKey: .idleRest)) ?? IdleRestSettings()
         // Backward-compat: try "promptTemplate" first, fall back to "skill"
         promptTemplate = (try? container.decodeIfPresent(String.self, forKey: .promptTemplate))
             ?? (try? container.decodeIfPresent(String.self, forKey: .skill)) ?? ""
@@ -162,6 +167,7 @@ public struct Settings: Codable, Sendable {
         try container.encode(remoteMode, forKey: .remoteMode)
         try container.encodeIfPresent(boxd, forKey: .boxd)
         try container.encode(sessionTimeout, forKey: .sessionTimeout)
+        try container.encode(idleRest, forKey: .idleRest)
         try container.encode(promptTemplate, forKey: .promptTemplate)
         try container.encode(githubIssuePromptTemplate, forKey: .githubIssuePromptTemplate)
         try container.encode(columnOrder, forKey: .columnOrder)
@@ -484,6 +490,27 @@ public struct SessionTimeoutSettings: Codable, Sendable {
 
     public init(activeThresholdMinutes: Int = 1440) {
         self.activeThresholdMinutes = activeThresholdMinutes
+    }
+}
+
+/// A card whose Claude finished its turn and sat idle `restAfterMinutes`
+/// rests: its Claude stops and starts again from the transcript when the
+/// card is used. A card nobody used for `forgottenStopHours` rests even with
+/// background programs running, and its extra terminals end too. 0 turns
+/// either off.
+public struct IdleRestSettings: Codable, Sendable, Equatable {
+    public var restAfterMinutes: Int
+    public var forgottenStopHours: Int
+
+    public init(restAfterMinutes: Int = 30, forgottenStopHours: Int = 24) {
+        self.restAfterMinutes = restAfterMinutes
+        self.forgottenStopHours = forgottenStopHours
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        restAfterMinutes = try c.decodeIfPresent(Int.self, forKey: .restAfterMinutes) ?? 30
+        forgottenStopHours = try c.decodeIfPresent(Int.self, forKey: .forgottenStopHours) ?? 24
     }
 }
 

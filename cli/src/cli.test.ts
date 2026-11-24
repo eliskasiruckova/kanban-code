@@ -7,7 +7,7 @@
 import { test, describe, beforeEach, afterEach } from "node:test";
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync, readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -463,5 +463,44 @@ describe("kanban channel (CLI e2e)", () => {
     assert.notEqual(r.code, 0);
     assert.match(r.stderr + r.stdout, /not linked to any Kanban Code card/);
     assert.match(r.stderr + r.stdout, /executed from an agent inside a tmux session/);
+  });
+});
+
+describe("kanban send to a resting card (CLI e2e)", () => {
+  beforeEach(() => { home = mkdtempSync(join(tmpdir(), "kanban-cli-rest-")); });
+  afterEach(() => { rmSync(home, { recursive: true, force: true }); });
+
+  test("queues the message through the command inbox so the app wakes the card", () => {
+    const now = new Date().toISOString();
+    seedLinks([{
+      id: "card_rest",
+      name: "Resting card",
+      column: "waiting",
+      createdAt: now,
+      updatedAt: now,
+      manualOverrides: { worktreePath: false, tmuxSession: false, name: false, column: false, prLink: false, issueLink: false },
+      manuallyArchived: false,
+      source: "manual",
+      isRemote: false,
+      sessionLink: { sessionId: "sid-rest" },
+      tmuxLink: { sessionName: "claude-sidrest", isPrimaryDead: true },
+      restingSince: now,
+    }]);
+    const env = { HOME: home, KANBAN_CODE_HOME: join(home, ".kanban-code"), KANBAN_CARD_ID: "" };
+    const r = runCli(["send", "card_rest", "hello again"], env);
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /Resting card is resting|Resting card was resting/);
+    const inbox = join(home, ".kanban-code", "commands", "inbox");
+    const files = existsSync(inbox) ? readdirSync(inbox).filter((f) => f.endsWith(".json")) : [];
+    assert.equal(files.length, 1);
+    const request = JSON.parse(readFileSync(join(inbox, files[0]), "utf-8"));
+    assert.equal(request.operation, "enqueuePrompt");
+    assert.equal(request.cardId, "card_rest");
+    assert.equal(request.prompt, "hello again");
+
+    const list = JSON.parse(runCli(["list", "--json", "--all"], env).stdout);
+    const row = (Array.isArray(list) ? list : list.cards ?? []).find((c: any) => c.id === "card_rest");
+    assert.ok(row, "the card is listed");
+    assert.equal(row.resting, true);
   });
 });

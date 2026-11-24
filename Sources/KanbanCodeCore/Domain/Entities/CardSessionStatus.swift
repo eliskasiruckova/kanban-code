@@ -50,11 +50,14 @@ public enum CardSessionStatus: Sendable, Equatable {
     case failed(String)
     /// The session ended; a resume continues the conversation.
     case ended
+    /// The card rests: its Claude stopped after being idle and starts again
+    /// on its own when the card is used.
+    case resting
 
     /// Whether the way on is a resume (of the session, or of its machine).
     public var canResume: Bool {
         switch self {
-        case .ended, .failed: true
+        case .ended, .failed, .resting: true
         case .machine(let state): state.canResume
         case .none, .live, .starting, .moving: false
         }
@@ -65,7 +68,7 @@ public enum CardSessionStatus: Sendable, Equatable {
         switch self {
         case .starting, .moving: true
         case .machine(let state): state == .resuming || state.keepsTerminal
-        case .none, .live, .failed, .ended: false
+        case .none, .live, .failed, .ended, .resting: false
         }
     }
 
@@ -99,6 +102,9 @@ public enum CardSessionStatus: Sendable, Equatable {
                 return RemoteMachineOverlay.text(for: .paused(reason), remote: remote, lastActivity: link.lastActivity)
             }
             return "\(assistant) session ended"
+        case .resting:
+            let line = "Resting. Click here or send a message to continue."
+            return link.restNote.map { "\(line) \($0)" } ?? line
         }
     }
 
@@ -106,7 +112,7 @@ public enum CardSessionStatus: Sendable, Equatable {
     /// every client knows those from `isLive` and the session id.
     public func remote(for link: Link) -> RemoteSessionStatus? {
         switch self {
-        case .none, .live, .ended: nil
+        case .none, .live, .ended, .resting: nil
         case .starting: RemoteSessionStatus(kind: .starting, text: text(for: link))
         case .moving: RemoteSessionStatus(kind: .moving, text: text(for: link))
         case .machine: RemoteSessionStatus(kind: .machine, text: text(for: link), canResume: canResume)
@@ -160,6 +166,7 @@ public enum CardSessionStatus: Sendable, Equatable {
         }
         if case .failed(let line) = report { return .failed(line) }
         if let peer, let status = CardSessionStatus(remote: peer) { return status }
+        if link.restingSince != nil, link.sessionLink != nil { return .resting }
         return link.sessionLink != nil ? .ended : .none
     }
 }

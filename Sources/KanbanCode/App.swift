@@ -788,6 +788,8 @@ extension Notification.Name {
     /// Asks the detail view of `userInfo["cardId"]` to open one of its own
     /// sheets or modes, named by `userInfo["request"]` (a `CardDetailRequest`).
     static let cardDetailRequest = Notification.Name("cardDetailRequest")
+    /// userInfo: "cardId", "keepRunning" (Bool). ContentView dispatches it.
+    static let setCardKeepRunning = Notification.Name("setCardKeepRunning")
     static let kanbanReopenClosedTab = Notification.Name("kanbanReopenClosedTab")
 }
 

@@ -87,3 +87,9 @@ Feature: Queued Prompts
     When I quit and relaunch Kanban Code
     Then the queued prompts are still visible on the card
     And they are stored in the card's link data (~/.kanban-code/links.json)
+
+  Scenario: A prompt to a resting card wakes it
+    Given a card that rests (see specs/sessions/idle-rest.feature)
+    When I send a prompt to it
+    Then the prompt stays in the queue, marked to send automatically
+    And the card's Claude resumes, and the prompt goes out once it is ready

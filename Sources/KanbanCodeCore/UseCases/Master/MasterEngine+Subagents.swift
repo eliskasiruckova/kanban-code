@@ -219,6 +219,10 @@ extension MasterEngine {
         await waitForPersistedLink(cardId: card.id, reaching: "queued") { link in
             link.queuedPrompts?.contains { $0.id == queued.id } == true
         }
+        // `kanban send` and channels reach a resting card, or one whose
+        // session ended, this way: it wakes and the prompt goes out once
+        // Claude is ready. A live card sends it on its next Stop.
+        wake(cardId: card.id)
         return card.id
     }
 

@@ -281,6 +281,19 @@ public final class MasterRemoteControlHost: RemoteControlHost, @unchecked Sendab
             }
             return found
         }
+        let resting = await MainActor.run { store.state.links[cardId]?.restingSince != nil }
+        if resting {
+            // A resting card wakes; the prompt waits in its queue until Claude is ready.
+            let imagePaths = try RemotePromptImages.write(images, to: RemotePromptImages.promptDirectory)
+            await MainActor.run {
+                let prompt = QueuedPrompt(
+                    body: request.text, sendAutomatically: true, imagePaths: imagePaths.isEmpty ? nil : imagePaths,
+                    humanWrittenAt: request.human == true ? .now : nil, conversation: conversation?.id)
+                store.dispatch(.addQueuedPrompt(cardId: cardId, prompt: prompt, placement: .back))
+                engine.wake(cardId: cardId)
+            }
+            return
+        }
         let (session, busy) = try await MainActor.run { try liveSession(cardId) }
         let imagePaths = try RemotePromptImages.write(images, to: RemotePromptImages.promptDirectory)
         let mode = request.mode ?? .queue

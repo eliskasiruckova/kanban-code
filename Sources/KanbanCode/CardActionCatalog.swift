@@ -260,6 +260,18 @@ struct CardActionCatalog {
                 shortcut: .togglePin, kind: .perform { actions.onSetPinned(!pinned) }
             ))
         }
+        if card.link.sessionLink != nil {
+            let keep = card.link.keepRunning == true
+            let cardId = card.id
+            items.append(CardActionItem(
+                id: "keepRunning", title: keep ? "Let It Rest When Idle" : "Keep Running (Never Rest)",
+                icon: keep ? "moon.zzz" : "infinity",
+                kind: .perform {
+                    NotificationCenter.default.post(name: .setCardKeepRunning, object: nil,
+                                                    userInfo: ["cardId": cardId, "keepRunning": !keep])
+                }
+            ))
+        }
         items.append(compactSettingsItem)
         if actions.subagentCount > 0 {
             items.append(CardActionItem(

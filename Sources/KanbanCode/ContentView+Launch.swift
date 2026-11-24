@@ -206,6 +206,11 @@ extension ContentView {
 
     func resumeCard(cardId: String) {
         guard let card = store.state.cards.first(where: { $0.id == cardId }) else { return }
+        // A resting card picks up where it left off, with no dialog.
+        if card.link.restingSince != nil {
+            engine.wake(cardId: cardId)
+            return
+        }
         let sessionId = card.link.sessionLink?.sessionId ?? card.link.id
         // For worktree cards, cd into the worktree — that's where Claude stored the session data.
         let projectPath: String

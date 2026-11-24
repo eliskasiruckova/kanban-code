@@ -754,6 +754,10 @@ public enum Action: Sendable {
     case addExtraTerminal(cardId: String, sessionName: String)
     case launchCard(cardId: String, prompt: String, projectPath: String, worktreeName: String?, runRemotely: Bool, commandOverride: String?)
     case resumeCard(cardId: String)
+    /// The idle monitor stopped the card's Claude; it starts again from the
+    /// transcript when the card is used. `note` says what else it ended.
+    case cardRested(cardId: String, note: String?)
+    case setKeepRunning(cardId: String, keepRunning: Bool)
     case moveCard(cardId: String, to: KanbanCodeColumn)
     case renameCard(cardId: String, name: String)
     case setCardPinned(cardId: String, isPinned: Bool)
@@ -1033,6 +1037,9 @@ public enum Effect: Sendable {
     /// `human` marks a prompt the human wrote himself, for a rush session
     /// that records it.
     case sendPromptToTmux(sessionName: String, promptBody: String, assistant: CodingAssistant, human: Bool = false)
+    /// Starts a resting card's Claude again; its automatic queued prompts
+    /// go out once it is ready.
+    case wakeCard(cardId: String)
     case sendPromptWithImagesToTmux(sessionName: String, promptBody: String, imagePaths: [String], assistant: CodingAssistant, human: Bool = false)
     /// Writes a prompt the human wrote himself to the card's record of them.
     case recordHumanMessage(cardId: String, text: String, at: Date, sessionId: String?)
@@ -1254,6 +1261,8 @@ public enum Reducer {
         case .launchCard(let cardId, _, let projectPath, let worktreeName, _, _):
             guard var link = state.links[cardId] else { return [] }
             state.cardStarts[cardId] = nil
+            link.restingSince = nil
+            link.restNote = nil
             let projectName = (projectPath as NSString).lastPathComponent
             let effectiveName = (worktreeName?.isEmpty == false) ? worktreeName! : nil
             let tmuxName = effectiveName != nil
@@ -1278,6 +1287,7 @@ public enum Reducer {
         case .resumeCard(let cardId):
             guard var link = state.links[cardId] else { return [] }
             state.cardStarts[cardId] = nil
+            link.restingSince = nil
             let sid = link.sessionLink?.sessionId ?? link.id
             let tmuxName = "\(link.effectiveAssistant.cliCommand)-\(String(sid.prefix(8)))"
             // Preserve existing shell sessions as extras
@@ -1442,6 +1452,27 @@ public enum Reducer {
             guard state.sessionModels != models else { return [] }
             state.sessionModels = models
             return []
+
+        case .cardRested(let cardId, let note):
+            guard var link = state.links[cardId] else { return [] }
+            link.restingSince = .now
+            link.restNote = note
+            // The primary ends; extra terminals stay unless the rest ended them too.
+            if let tmux = link.tmuxLink {
+                let extras = (tmux.extraSessions ?? []).filter { state.tmuxSessions.contains($0) }
+                link.tmuxLink = extras.isEmpty ? nil
+                    : TmuxLink(sessionName: tmux.sessionName, extraSessions: extras, isPrimaryDead: true)
+            }
+            link.updatedAt = .now
+            state.links[cardId] = link
+            return [.upsertLink(link)]
+
+        case .setKeepRunning(let cardId, let keepRunning):
+            guard var link = state.links[cardId] else { return [] }
+            link.keepRunning = keepRunning ? true : nil
+            link.updatedAt = .now
+            state.links[cardId] = link
+            return [.upsertLink(link)]
 
         case .setCardPermissionLevel(let cardId, let level):
             guard var link = state.links[cardId], link.permissionLevel != level else { return [] }
@@ -2198,6 +2229,15 @@ public enum Reducer {
 
         case .sendQueuedPrompt(let cardId, let promptId):
             guard var link = state.links[cardId] else { return [] }
+            if link.restingSince != nil,
+               let index = link.queuedPrompts?.firstIndex(where: { $0.id == promptId }) {
+                // A resting card wakes first; the prompt stays queued and
+                // goes out once its Claude is ready.
+                link.queuedPrompts?[index].sendAutomatically = true
+                link.updatedAt = .now
+                state.links[cardId] = link
+                return [.upsertLink(link), .wakeCard(cardId: cardId)]
+            }
             guard let prompts = link.queuedPrompts,
                   let queued = prompts.first(where: { $0.id == promptId }),
                   let sessionName = link.tmuxLink?.sessionName else { return [] }
@@ -2713,6 +2753,9 @@ public enum Reducer {
                     link.parentCardId = existing.parentCardId
                     link.modelOverride = existing.modelOverride
                     link.permissionLevel = existing.permissionLevel
+                    link.restingSince = existing.restingSince
+                    link.restNote = existing.restNote
+                    link.keepRunning = existing.keepRunning
                     link.selfCompactContextThresholdTokens = existing.selfCompactContextThresholdTokens
                     // The machine record is written by the supervisor, never
                     // by the reconciler. A snapshot taken before the machine

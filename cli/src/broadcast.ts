@@ -9,6 +9,7 @@
 import { execSync } from "node:child_process";
 import { pasteTmuxPrompt } from "./data.js";
 import type { Link } from "./types.js";
+import { needsWake } from "./types.js";
 import {
   Channel,
   ChannelMessage,
@@ -69,6 +70,8 @@ export interface Delivery {
   via?: string;
   /** False while the master has not confirmed a foreign delivery yet. */
   confirmed?: boolean;
+  /** The card was resting: the app wakes it and then sends the message. */
+  waking?: boolean;
 }
 
 export interface FanOutResult {
@@ -238,6 +241,20 @@ export function fanOutChannelMessage(
       foreign.push({ requestId: request.id, delivery });
       continue;
     }
+    if (link && needsWake(link)) {
+      // A resting member wakes for the message: the app queues it, starts
+      // Claude again and sends it once Claude is ready.
+      const text = formatChannelBroadcast(
+        channel.name,
+        msg.from.handle,
+        msg.body,
+        msg.imagePaths,
+        msg.source === "external"
+      );
+      enqueueForeignPrompt(link.id, text, opts.foreignRequestId?.());
+      delivered.push({ handle: member.handle, waking: true });
+      continue;
+    }
     const session = link?.tmuxLink?.sessionName;
     if (!session) {
       skippedOffline.push({ handle: member.handle, reason: "no tmux session" });
@@ -316,7 +333,7 @@ export function sendDirectMessage(
   baseDir?: string,
   opts: FanOutOptions = {},
   imagePaths: string[] = []
-): { msg: ChannelMessage & { to: typeof to }; delivered: boolean; error?: string; via?: string } {
+): { msg: ChannelMessage & { to: typeof to }; delivered: boolean; error?: string; via?: string; waking?: boolean } {
   const sender: Sender = opts.sender ?? pasteTmuxPrompt;
   const probe: LiveSessionProbe = opts.liveSessionProbe ?? ((_n) => true);
   const id = `msg_${Date.now().toString(36)}`;
@@ -352,6 +369,18 @@ export function sendDirectMessage(
       return { msg, delivered: false, error: `${via} refused: ${answer.error ?? "unknown error"}`, via };
     }
     return { msg, delivered: true, via };
+  }
+  if (link && needsWake(link)) {
+    // A resting recipient wakes for the message (the app sends it once
+    // Claude is ready).
+    const text = formatDirectMessage(
+      from.handle,
+      body,
+      persisted.length > 0 ? persisted : undefined,
+      subagentRelationship(from.cardId, to.cardId, links)
+    );
+    enqueueForeignPrompt(link.id, text, opts.foreignRequestId?.());
+    return { msg, delivered: true, waking: true };
   }
   const session = link?.tmuxLink?.sessionName;
   if (!session) return { msg, delivered: false, error: "recipient has no tmux session" };

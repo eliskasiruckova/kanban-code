@@ -871,11 +871,38 @@ struct GeneralSettingsView: View {
     @State private var showOnboarding = false
     @State private var mergeCommand: String = GitHubSettings.defaultMergeCommand
     @State private var mergeSaveTask: Task<Void, Never>?
+    @State private var idleRest = IdleRestSettings()
 
     private let settingsStore = SettingsStore()
 
     var body: some View {
         Form {
+            Section {
+                Picker("Rest idle cards after", selection: Binding(
+                    get: { idleRest.restAfterMinutes },
+                    set: { idleRest.restAfterMinutes = $0; saveIdleRest() }
+                )) {
+                    Text("Never").tag(0)
+                    Text("15 minutes").tag(15)
+                    Text("30 minutes").tag(30)
+                    Text("1 hour").tag(60)
+                }
+                Picker("Stop forgotten dev servers and terminals after", selection: Binding(
+                    get: { idleRest.forgottenStopHours },
+                    set: { idleRest.forgottenStopHours = $0; saveIdleRest() }
+                )) {
+                    Text("Never").tag(0)
+                    Text("12 hours").tag(12)
+                    Text("24 hours").tag(24)
+                    Text("48 hours").tag(48)
+                }
+                Text("A resting card's Claude is stopped to save memory; the card keeps its conversation and picks up where it left off when you open it and continue, or send it a message. Cards waiting on you, working, running subagents or background tasks never rest. A card nobody used for the second limit also stops the programs it started and its extra terminals, and you get a notification saying what stopped. Mark a card Keep Running to exempt it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } header: {
+                Text("Idle Cards")
+            }
+
             Section("Editor") {
                 Picker("Open files with", selection: $editorBundleId) {
                     ForEach(installedEditors) { editor in
@@ -1002,6 +1029,7 @@ struct GeneralSettingsView: View {
         .task {
             if let settings = try? await settingsStore.read() {
                 mergeCommand = settings.github.mergeCommand
+                idleRest = settings.idleRest
             }
         }
         .sheet(isPresented: $showOnboarding) {
@@ -1047,6 +1075,16 @@ struct GeneralSettingsView: View {
             Text(available ? "Available" : "Not found")
                 .foregroundStyle(.secondary)
                 .font(.caption)
+        }
+    }
+
+    private func saveIdleRest() {
+        let value = idleRest
+        Task {
+            var settings = (try? await settingsStore.read()) ?? Settings()
+            settings.idleRest = value
+            try? await settingsStore.write(settings)
+            NotificationCenter.default.post(name: .kanbanCodeSettingsChanged, object: nil)
         }
     }
 }

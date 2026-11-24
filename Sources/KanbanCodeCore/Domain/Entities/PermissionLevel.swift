@@ -56,6 +56,18 @@ public enum PermissionLevel: String, Codable, Sendable, CaseIterable {
         }
     }
 
+    /// The level of a Claude `permission_mode` (what a hook reports); nil
+    /// for plan mode and unknown modes, which keep the card's level.
+    public init?(claudePermissionMode mode: String) {
+        switch mode {
+        case "default", "manual": self = .ask
+        case "acceptEdits": self = .acceptEdits
+        case "auto": self = .auto
+        case "bypassPermissions": self = .bypass
+        default: return nil
+        }
+    }
+
     /// The level a card launched before levels existed gets from the old
     /// on/off "skip permissions" choice.
     public init(skipPermissions: Bool) {
