@@ -22,6 +22,7 @@ extension MasterEngine {
         guard !candidates.isEmpty else { return }
 
         let terminalUse = ProcessTree.lastUse()
+        let transcripts = await Self.readTranscripts(Set(candidates.compactMap { $0.sessionLink?.sessionPath }))
         var decisions: [(Link, IdleRestPolicy.Decision)] = []
         for link in candidates {
             let sessionId = link.sessionLink?.sessionId
@@ -31,11 +32,9 @@ extension MasterEngine {
                 link: link,
                 activity: sessionId.flatMap { state.activityMap[$0] },
                 hasOpenAttention: state.openAttentionRequests.contains { $0.cardId == link.id },
-                lastSessionActivity: transcript.flatMap(Self.modifiedTime),
+                lastSessionActivity: transcript.flatMap { transcripts[$0]?.modified },
                 lastTerminalUse: names.compactMap { terminalUse[$0] }.max(),
-                openBackgroundTasks: transcript.map {
-                    IdleRestPolicy.openBackgroundTasks(transcript: IdleRestPolicy.transcriptTail(path: $0))
-                } ?? 0,
+                openBackgroundTasks: transcript.flatMap { transcripts[$0]?.openBackgroundTasks } ?? 0,
                 childWorking: state.links.values.contains { child in
                     child.parentCardId == link.id
                         && child.sessionLink.flatMap { state.activityMap[$0.sessionId] } == .activelyWorking
@@ -156,7 +155,26 @@ extension MasterEngine {
         }
     }
 
-    private static func modifiedTime(_ path: String) -> Date? {
+    private nonisolated static func modifiedTime(_ path: String) -> Date? {
         (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+    }
+
+    /// What the idle check needs from each transcript, read off the main
+    /// actor: scanning the 2 MB tail of a long session for background tasks
+    /// takes about a second, and on the main actor it froze the window once
+    /// a minute.
+    @concurrent
+    private nonisolated static func readTranscripts(
+        _ paths: Set<String>
+    ) async -> [String: (modified: Date?, openBackgroundTasks: Int)] {
+        var out: [String: (modified: Date?, openBackgroundTasks: Int)] = [:]
+        for path in paths {
+            out[path] = (
+                modified: modifiedTime(path),
+                openBackgroundTasks: IdleRestPolicy.openBackgroundTasks(
+                    transcript: IdleRestPolicy.transcriptTail(path: path))
+            )
+        }
+        return out
     }
 }
