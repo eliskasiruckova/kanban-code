@@ -54,6 +54,7 @@ public final class CodexSessionDiscovery: SessionDiscovery, @unchecked Sendable 
                 gitBranch: metadata.gitBranch,
                 messageCount: metadata.messageCount,
                 modifiedTime: mtime,
+                createdTime: attrs[.creationDate] as? Date,
                 jsonlPath: filePath,
                 assistant: .codex
             )

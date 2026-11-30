@@ -411,10 +411,16 @@ public enum CardReconciler {
                     KanbanCodeLog.info("reconciler", "rush host \(sess.name) matched to card \(cardId.prefix(12)) by session")
                     continue
                 }
+                // Kanban names a card's terminal "<project>-<card id>". Such a
+                // terminal is that card's even after the card moved on to
+                // another one (a resume): it never goes to a card that only
+                // shares the folder.
+                let namedFor = linksById.keys.first { sess.name.hasSuffix("-\($0)") }
                 // Find the best card: prefer exact worktree/project match over prefix
                 var bestMatch: (String, Link)?
                 var prefixMatch: (String, Link)?
                 for (id, link) in linksById {
+                    if let namedFor, id != namedFor { continue }
                     if let wtPath = link.worktreeLink?.path, sess.path == wtPath {
                         bestMatch = (id, link)
                         break // exact worktree match — can't do better
@@ -685,9 +691,14 @@ public enum CardReconciler {
     /// Project path alone puts every session of a busy project in reach of a
     /// card that waits for one, including sessions last written days before
     /// the card existed. The session a launch starts is always written after
-    /// the launch, so anything older belongs to somebody else.
+    /// the launch, so anything older belongs to somebody else. A session
+    /// started elsewhere and still being written (Claude Desktop, another
+    /// terminal) is written after the launch too: its creation time, when
+    /// known, is what tells it apart.
     private static func startedAfterLaunch(session: Session, link: Link) -> Bool {
-        session.modifiedTime >= link.launchAnchor.addingTimeInterval(-launchMatchTolerance)
+        let threshold = link.launchAnchor.addingTimeInterval(-launchMatchTolerance)
+        if let created = session.createdTime, created < threshold { return false }
+        return session.modifiedTime >= threshold
     }
 
     /// The most recently launched of several candidate cards.

@@ -108,6 +108,7 @@ public final class GeminiSessionDiscovery: SessionDiscovery, @unchecked Sendable
                             projectPath: projectPath,
                             messageCount: metadata.messageCount,
                             modifiedTime: mtime,
+                            createdTime: attrs[.creationDate] as? Date,
                             jsonlPath: filePath,
                             assistant: .gemini
                         )

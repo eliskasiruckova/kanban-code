@@ -153,6 +153,66 @@ struct LaunchSessionHijackTests {
         #expect(result.first { $0.id == older.id }?.sessionLink == nil)
     }
 
+    /// A conversation the user keeps open in Claude Desktop in the same
+    /// folder is written after the launch, but it started a day before it.
+    @Test("a session still being written but started before the launch is not taken")
+    func liveOlderSessionIsNotAdopted() {
+        let launch = Date.now
+        let card = launchingCard(launchedAt: launch)
+        let snapshot = CardReconciler.DiscoverySnapshot(
+            sessions: [
+                Session(
+                    id: "desktop-session", projectPath: project,
+                    modifiedTime: launch.addingTimeInterval(7 * 3600),
+                    createdTime: launch.addingTimeInterval(-24 * 3600),
+                    jsonlPath: "/sessions/desktop-session.jsonl")
+            ]
+        )
+
+        let result = CardReconciler.reconcile(existing: [card], snapshot: snapshot)
+
+        #expect(result.first { $0.id == card.id }?.sessionLink == nil)
+    }
+
+    @Test("a session created after the launch is taken")
+    func sessionCreatedAfterLaunchIsAdopted() {
+        let launch = Date.now
+        let card = launchingCard(launchedAt: launch)
+        let snapshot = CardReconciler.DiscoverySnapshot(
+            sessions: [
+                Session(
+                    id: "new-session", projectPath: project,
+                    modifiedTime: launch.addingTimeInterval(30),
+                    createdTime: launch.addingTimeInterval(3),
+                    jsonlPath: "/sessions/new-session.jsonl")
+            ]
+        )
+
+        let result = CardReconciler.reconcile(existing: [card], snapshot: snapshot)
+
+        #expect(result.first { $0.id == card.id }?.sessionLink?.sessionId == "new-session")
+    }
+
+    /// A resume moves a card to a new terminal and leaves its old one,
+    /// named after the card, running. That terminal must not land on
+    /// another card of the same folder.
+    @Test("a terminal named after one card does not go to another card by path")
+    func cardNamedTmuxStaysWithItsCard() {
+        var resumed = Link(projectPath: project, column: .inProgress)
+        resumed.tmuxLink = TmuxLink(sessionName: "claude-abcd1234")
+        resumed.sessionLink = SessionLink(sessionId: "abcd1234", sessionPath: nil)
+        let other = Link(projectPath: project, column: .backlog)
+        let oldTerminal = "project-\(resumed.id)"
+        let snapshot = CardReconciler.DiscoverySnapshot(
+            tmuxSessions: [TmuxSession(name: oldTerminal, path: project)],
+            didScanTmux: true
+        )
+
+        let result = CardReconciler.reconcile(existing: [resumed, other], snapshot: snapshot)
+
+        #expect(result.first { $0.id == other.id }?.tmuxLink == nil)
+    }
+
     @Test("a launch stamp survives a save and load")
     func launchedAtRoundTrips() throws {
         let card = launchingCard(launchedAt: Date(timeIntervalSince1970: 1_700_000_000))
