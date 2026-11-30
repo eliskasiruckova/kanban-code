@@ -61,14 +61,30 @@ enum EditorDiscovery {
         "com.sublimetext.3": ("subl", []),
     ]
 
-    /// Open a path in the editor with the given bundle ID.
-    static func open(path: String, bundleId: String) {
+    /// The `@AppStorage` key the editor choice lives under.
+    static let preferenceKey = "preferredEditorBundleId"
+
+    /// Open a path in the editor with the given bundle ID. When that editor
+    /// is not installed (Zed is the default and many Macs lack it), ask which
+    /// installed editor to use and remember the answer.
+    @MainActor
+    static func open(path: String, bundleId preferred: String) {
+        let bundleId: String
+        if NSWorkspace.shared.urlForApplication(withBundleIdentifier: preferred) != nil {
+            bundleId = preferred
+        } else if let chosen = askForEditor(missing: preferred) {
+            bundleId = chosen
+        } else {
+            return
+        }
         // Try CLI first — the only reliable way to tell an already-running editor
-        // to open a specific directory as project root
-        if let entry = cliCommands[bundleId] {
+        // to open a specific directory as project root. Only a CLI that is
+        // installed: `env` starts fine for a missing one and fails after,
+        // which left the button doing nothing.
+        if let entry = cliCommands[bundleId], let executable = ShellCommand.findExecutable(entry.command) {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = [entry.command] + entry.extraArgs + [path]
+            process.executableURL = URL(fileURLWithPath: executable)
+            process.arguments = entry.extraArgs + [path]
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
             if (try? process.run()) != nil { return }
@@ -87,6 +103,37 @@ enum EditorDiscovery {
     }
 
     /// Open a file in the editor, creating it first if needed (for config files).
+    /// Ask which installed editor to open with, VS Code first when it is
+    /// there. The answer is saved as the editor preference, so the question
+    /// comes once. Nil when the user cancels or no editor is installed.
+    @MainActor
+    private static func askForEditor(missing: String) -> String? {
+        let editors = installedEditors().sorted { lhs, _ in lhs.bundleId == "com.microsoft.VSCode" }
+        let missingName = knownEditors.first { $0.bundleId == missing }?.name ?? "The chosen editor"
+        let alert = NSAlert()
+        alert.messageText = "Which editor should open this folder?"
+        guard !editors.isEmpty else {
+            alert.informativeText = "\(missingName) is not installed, and no other code editor was found. Install one, such as VS Code, and pick it in Settings."
+            alert.addButton(withTitle: "OK")
+            alert.runModal()
+            return nil
+        }
+        alert.informativeText = "\(missingName) is not installed. Pick an editor to use instead. You can change it later in Settings."
+        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 240, height: 26), pullsDown: false)
+        for editor in editors {
+            picker.addItem(withTitle: editor.name)
+            picker.lastItem?.image = editor.icon
+        }
+        alert.accessoryView = picker
+        alert.addButton(withTitle: "Open")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let chosen = editors[picker.indexOfSelectedItem].bundleId
+        UserDefaults.standard.set(chosen, forKey: preferenceKey)
+        return chosen
+    }
+
+    @MainActor
     static func openFile(path: String, bundleId: String) {
         let dir = (path as NSString).deletingLastPathComponent
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
