@@ -10,6 +10,18 @@ struct ConversationRoute: Hashable, Identifiable {
     var focusesComposer = false
 }
 
+/// The read holds of every conversation on this device, shared by the
+/// sidebar rows and the open conversation screen (separate models).
+enum ConversationReadHoldStore {
+    static var holds = ConversationReadHolds()
+
+    /// The human selected the conversation: the open view marks it read
+    /// again, also when it was already the one shown.
+    static func opened(board: BoardModel, cardId: String, id: String) {
+        holds.opened(.init(server: board.server.id.uuidString, cardId: cardId, conversation: id))
+    }
+}
+
 /// One conversation of a card (docs/conversations.md): its messages as the
 /// master that owns the card keeps them, plus the ones sent from here that
 /// it does not list yet.
@@ -64,15 +76,24 @@ final class ConversationModel {
         isLoading = true
         defer { isLoading = false }
         do {
-            let detail = try await client.conversation(cardId: cardId, id: id)
+            // Unstructured, so a view that goes away mid-load does not
+            // cancel it (see TranscriptModel.refresh).
+            let (cardId, id) = (cardId, id)
+            let detail = try await Task { try await client.conversation(cardId: cardId, id: id) }.value
             conversation = detail.conversation
             messages = detail.messages
             pending.removeAll { sent in Self.lists(detail.messages, sent: sent) }
             pendingImages = pendingImages.filter { id, _ in pending.contains { $0.id == id } }
             error = nil
             loadedOnce = true
-            // Open on screen: what the agent wrote is read.
-            if detail.conversation.unread { await markRead() }
+            // Open on screen: what the agent wrote is read, unless the
+            // human marked it unread while it stayed open.
+            if ConversationReadHoldStore.holds.shouldMarkRead(holdKey, unread: detail.conversation.unread) {
+                await markRead()
+            }
+        } catch where TranscriptModel.isCancellation(error) {
+            // The view that asked went away; the one that replaces it loads again.
+            return
         } catch {
             if messages.isEmpty { self.error = error.localizedDescription }
             loadedOnce = true
@@ -99,21 +120,49 @@ final class ConversationModel {
         apply(try await client.updateConversation(cardId: cardId, id: id, RemoteConversationUpdate(title: title)))
     }
 
-    /// Marks it unread on the master until it is opened again.
+    /// Marks it unread on the master until it is opened again or sent in;
+    /// an open view of it leaves it unread meanwhile.
     func markUnread() async throws {
         guard let client else { return }
-        apply(try await client.updateConversation(cardId: cardId, id: id, RemoteConversationUpdate(read: false)))
+        ConversationReadHoldStore.holds.markedUnread(holdKey)
+        do {
+            apply(try await client.updateConversation(cardId: cardId, id: id, RemoteConversationUpdate(read: false)))
+        } catch {
+            ConversationReadHoldStore.holds.released(holdKey)
+            throw error
+        }
     }
 
     /// As `markRead`, reporting a failure.
     func setRead() async throws {
         guard let client else { return }
+        ConversationReadHoldStore.holds.released(holdKey)
         apply(try await client.updateConversation(cardId: cardId, id: id, RemoteConversationUpdate(read: true)))
     }
 
+    /// Where the human marks it unread from (its row, its own menu) and the
+    /// open view of it share this key.
+    var holdKey: ConversationReadHolds.Key {
+        .init(server: board.server.id.uuidString, cardId: cardId, conversation: id)
+    }
+
+    /// Shown anew: the open view marks it read again.
+    func opened() {
+        ConversationReadHoldStore.holds.opened(holdKey)
+    }
+
+    /// The human sent in it: the open view marks it read again.
+    func interacted() {
+        ConversationReadHoldStore.holds.interacted(holdKey)
+    }
+
     func archive() async throws {
+        try await setArchived(true)
+    }
+
+    func setArchived(_ archived: Bool) async throws {
         guard let client else { return }
-        apply(try await client.updateConversation(cardId: cardId, id: id, RemoteConversationUpdate(archived: true)))
+        apply(try await client.updateConversation(cardId: cardId, id: id, RemoteConversationUpdate(archived: archived)))
     }
 
     /// Shows a message the master took before it lists it, faded. Returns its id.
@@ -148,14 +197,28 @@ final class ConversationModel {
 
     /// The new summary, here and on the card the board shows.
     private func apply(_ updated: RemoteConversation) {
+        let wasArchived = conversation?.archived
         conversation = updated
+        Self.applyArchive(updated, cardId: cardId, board: board, wasArchived: wasArchived)
+    }
+
+    /// The card the board shows after `updated` changed: an archived one
+    /// leaves its open conversations and adds to its archived count, an
+    /// unarchived one comes back. `wasArchived` nil means unknown, read
+    /// from what the card lists.
+    static func applyArchive(_ updated: RemoteConversation, cardId: String, board: BoardModel, wasArchived: Bool? = nil) {
         guard var card = board.card(id: cardId) else { return }
+        let listed = card.conversations.firstIndex { $0.id == updated.id }
+        let before = wasArchived ?? (listed == nil)
         if updated.archived {
             card.conversations.removeAll { $0.id == updated.id }
-        } else if let index = card.conversations.firstIndex(where: { $0.id == updated.id }) {
-            card.conversations[index] = updated
+            if !before { card.archivedConversationCount += 1 }
+        } else if let listed {
+            card.conversations[listed] = updated
         } else {
-            return
+            card.conversations.append(updated)
+            card.conversations.sort { $0.updatedAt > $1.updatedAt }
+            if before { card.archivedConversationCount = max(0, card.archivedConversationCount - 1) }
         }
         board.upsert(card)
     }

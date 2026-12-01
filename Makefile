@@ -1,4 +1,4 @@
-.PHONY: uninstall build test run app app-debug run-app run-release clean cli install-cli web ios-project ios ios-run ios-test ios-device ios-autoinstall ios-autoinstall-remove rush-plugins
+.PHONY: uninstall build test run app app-debug run-app run-release clean cli install-cli web ios-project ios ios-run ios-test ios-device ios-testflight ios-autoinstall ios-autoinstall-remove rush-plugins
 
 BUNDLE_NAME = KanbanCode.app
 BUNDLE_DIR = build/$(BUNDLE_NAME)
@@ -11,7 +11,10 @@ CONFIG ?= release
 # The machine's architecture, not the shell's: a shell under Rosetta reports
 # x86_64 on Apple Silicon and would build an Intel app.
 ARCH := $(shell [ "$$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] && echo arm64 || uname -m)
-BUILD_DIR = .build/$(ARCH)-apple-macosx/$(CONFIG)
+# Where `swift build` puts the products. Asked of SwiftPM, since the path
+# depends on its build system (.build/out/Products/Release with swiftbuild,
+# .build/<arch>-apple-macosx/release with the native one).
+BUILD_DIR = $(shell swift build -c $(CONFIG) --arch $(ARCH) --show-bin-path)
 PNPM ?= corepack pnpm
 CODESIGN_IDENTITY ?= $(shell security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development:[^"]*\)".*/\1/p' | head -n 1)
 ifeq ($(strip $(CODESIGN_IDENTITY)),)
@@ -57,6 +60,9 @@ app: build cli install-cli web
 	@# Peer masters answer plain http on the tailnet (WireGuard encrypts it).
 	@echo '<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>' >> $(BUNDLE_DIR)/Contents/Info.plist
 	@echo '<key>LSUIElement</key><false/>' >> $(BUNDLE_DIR)/Contents/Info.plist
+	@# Dictation in the composer, on Apple's on-device SpeechTranscriber.
+	@echo '<key>NSMicrophoneUsageDescription</key><string>Dictate messages to your agents. Speech is turned into text on this Mac.</string>' >> $(BUNDLE_DIR)/Contents/Info.plist
+	@echo '<key>NSSpeechRecognitionUsageDescription</key><string>Dictate messages to your agents. Speech is turned into text on this Mac.</string>' >> $(BUNDLE_DIR)/Contents/Info.plist
 	@echo '<key>CFBundleIconFile</key><string>AppIcon</string>' >> $(BUNDLE_DIR)/Contents/Info.plist
 	@echo '<key>CFBundleIconName</key><string>AppIcon</string>' >> $(BUNDLE_DIR)/Contents/Info.plist
 	@echo '<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>com.kanban-code</string><key>CFBundleURLSchemes</key><array><string>kanbancode</string></array></dict></array>' >> $(BUNDLE_DIR)/Contents/Info.plist
@@ -161,8 +167,13 @@ IOS_AGENT_PLIST = $(HOME)/Library/LaunchAgents/$(IOS_AGENT).plist
 ios-device: ios-project
 	Scripts/ios-device-refresh.sh --force
 
+# Archive on GitHub's Xcode 27 runner, sign on this Mac, upload to TestFlight.
+# REF=<git ref> (default origin/main), PROFILE=<.mobileprovision> to sign with a given profile.
+ios-testflight:
+	Scripts/ios-release/release-testflight.sh $(or $(REF),origin/main) $(if $(PROFILE),--profile $(PROFILE))
+
 # Every 10 minutes, reinstall on a connected iPhone when the app is missing,
-# its profile ends within a week, or the iOS sources changed.
+# its profile is about to end, or the iOS sources changed.
 ios-autoinstall:
 	@mkdir -p $(HOME)/Library/LaunchAgents
 	@printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \

@@ -34,7 +34,11 @@ final class TranscriptModel {
         isLoading = true
         defer { isLoading = false }
         do {
-            let page = try await client.transcript(cardId: cardId, limit: Self.pageSize)
+            // Unstructured, so a view that goes away mid-load (a fold
+            // rebuilds the layout) does not cancel it: a view that skipped
+            // its own refresh because this one was running gets the page.
+            let cardId = cardId
+            let page = try await Task { try await client.transcript(cardId: cardId, limit: Self.pageSize) }.value
             let pending = messages.filter { $0.id.hasPrefix("pending-") }
             merge(latest: page)
             // A sent prompt shows until the transcript has it, as a
@@ -42,10 +46,18 @@ final class TranscriptModel {
             let delivered = page.messages.filter { $0.role == .user || $0.role == .system }
             messages += pending.filter { p in !delivered.contains { Self.delivers($0, pending: p) } }
             error = nil
+        } catch where Self.isCancellation(error) {
+            // The view that asked went away (a fold rebuilds the layout);
+            // the one that replaces it loads again.
+            return
         } catch {
             if messages.isEmpty { self.error = error.localizedDescription }
         }
         loadedOnce = true
+    }
+
+    static func isCancellation(_ error: Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
     func loadOlder() async {
@@ -57,6 +69,8 @@ final class TranscriptModel {
             let known = Set(messages.map(\.id))
             messages = page.messages.filter { !known.contains($0.id) } + messages
             olderCursor = page.olderCursor
+        } catch where Self.isCancellation(error) {
+            return
         } catch {
             self.error = error.localizedDescription
         }

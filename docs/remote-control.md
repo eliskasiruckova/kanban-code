@@ -39,12 +39,15 @@ JSON bodies, up to 48 MiB. Dates are ISO 8601 with milliseconds, UTC (`2026-09-2
 - `sideChat`: the `/v1/cards/{id}/side-chat` routes, and `human` on prompts and tasks.
 - `slashCommands`: `GET /v1/cards/{id}/slash-commands`.
 - `cardSearch`: `GET /v1/cards/search`.
+- `push`: `PUT /v1/me/push` and `DELETE /v1/me/push` (see "Push to the iPhone" below).
 - `conversations`: the `/v1/cards/{id}/conversations` routes, `conversation` on prompts and `conversations` on cards (see [`conversations.md`](conversations.md)).
 
 | Method and path | Scope | Returns |
 |---|---|---|
 | `GET /v1/health` | none | `RemoteHealth` |
 | `GET /v1/me` | any | `RemoteDevice` |
+| `PUT /v1/me/push` | full | `RemotePushRegistration` → 204 |
+| `DELETE /v1/me/push` | full | 204 |
 | `GET /v1/board?all=1` | any | `RemoteBoard` |
 | `GET /v1/cards/search?q=&limit=50&scope=&local=1` | full, agent, peer | `RemoteCardSearchResult`: `cards`, `truncated`, `unreachable` |
 | `GET /v1/cards/{id}` | any | `RemoteCard` |
@@ -96,6 +99,8 @@ Behaviour:
 - `pasted-image` takes the bytes of one image as the body (PNG, JPEG, GIF or WebP, read from the bytes, at most 20 MiB) and writes them to `~/.kanban-code/images/pasted/` on the master that owns the card; a card another master owns is forwarded there. `path` is the file on that master. It is for a paste into the card's terminal: the assistant runs on the owner and reads the owner's clipboard, so the Mac uploads the image and types its path into the terminal, which the assistant takes as a dropped image file. Files older than 7 days go when the next one is stored.
 - `files` takes any file attached to a prompt (a video, a PDF, a zip), in chunks of at most 8 MiB sent in order: `upload` is an id of the client's choosing (letters, digits, dashes), `name` the file name, `size` the whole file's byte count (at most 2 GiB), `offset` where the chunk starts. The master that owns the card (forwarded like `pasted-image`) writes it to `~/.kanban-code/files/<upload>/<name>`; when the card's session runs on a boxd or ssh machine, the whole file then goes to the same place on that machine (at most 512 MiB). A chunk that does not start where the upload stands gets 409. `path` is final once `received` equals `size`; the client puts a line `[File: <path>]` in the prompt and the assistant reads the file from there. Uploads older than 14 days go when the next one starts. Check the `files` feature first.
 - `human: true` on `prompt` and `tasks` says the human typed the text himself in a chat composer. The server records it per card and passes `--human` to rush. It is dropped for an agent-scope device.
+- `origin` on `tasks` says who asks for the card: `agent` or `human` (omitted). The card records it and every `RemoteCard` carries it (`origin: "agent"`, left out for `human`), so clients can hide the cards agents created. A task from an agent-scope device (Laze, for one) is always `agent`. `kanban remote task` sends `agent` when it runs inside an assistant session (`KANBAN_CARD_ID`, `CLAUDECODE` or `CODEX_THREAD_ID` set); `--origin` overrides it. Subagent cards are `agent`; cards from before origins were recorded read as `agent` when they have a parent card, else `human`.
+- `lazeAgent` on a card names the Laze agent that listens in its session: `id`, `name`, `faceSeed` (the seed of Laze's generated face), and `imageUrl` or `emoji` when the agent has one. Each master fills it for its own cards from the Laze CLI on its machine: the agent profiles in `~/.laze/config.json` (or `LAZE_CLI_CONFIG`), and for each one Laze's `GET /api/agents/me`, whose `session` is the session the agent listens in now, plus `GET /api/agents/faces` for names and faces. It asks again every ten minutes and within a minute of the Laze CLI changing its config. When Laze does not answer, the config's `sessions` bindings stand in.
 - `transcript` pages back with `before=<olderCursor>` of the previous page; `olderCursor` is null at the start of the conversation.
 - A user record the harness wrote is a `system` message, not a `user` one: the summary of a compaction is `{"role": "system", "text": "Conversation compacted", "detail": "<the summary>"}`, and the `/compact` command is a `system` message with the command as `text`. `detail` is absent on every other message. The chats show such a message as a centered note; one with `detail` opens to it. The rule is `HarnessNote` in `Sources/KanbanCodeRemoteKit/HarnessNotes.swift`, which the Mac chat applies to its own turns.
 - `resume` on a card that never ran launches it.
@@ -103,6 +108,17 @@ Behaviour:
 - `worktree/remove` runs where the worktree is: on this master's disk, over ssh on the ssh machine that runs the card, or on the master that owns the card (the request is forwarded there). Then the card loses its worktree, or is deleted when it has no session. A card on a disposable boxd machine is left alone: the worktree goes with the machine. A failure is a 409 that names the machine: `Worktree cleanup on <machine> failed: <git's answer>`. `discover` re-scans the card for pushed branches and pull requests on the owning master.
 - `/v1/events` (also `?all=1`) sends a `board` event with the whole board on connect, then `cards` events at most once per second: `upserted` holds the cards whose value changed or that joined the set, `removed` the ids that left it (archived, moved out of the recent Done, deleted), and `projects` the project list when it changed. A client applies them by id (`RemoteEvent.apply(to:)` in RemoteKit). A text frame `{"type":"resync"}` from the client gets a whole `board` again; so does every new connection. A `ping` event arrives every 20 seconds.
 - `terminal` without `session` opens the card's primary terminal. A terminal that is not running returns 409.
+
+## Push to the iPhone
+
+The iPhone app registers for APNs and sends its device token to every paired master that lists the `push` feature: `PUT /v1/me/push` with `{"token": "<hex>", "environment": "sandbox" | "production", "bundleId": "io.kanbancode.mobile"}`. Xcode builds carry a development profile and use `sandbox`; TestFlight and App Store builds use `production`. The master keeps it as `push` on the device's record in `devices.json`; the same token on another record (the app paired again) moves to this one, and `DELETE` removes it. Only `full` scope devices take pushes.
+
+The master that raised an attention request sends it to each registered phone with the APNs key in `settings.json` under `notifications.apns` (`keyId`, `teamId`, `key` as the .p8 text, `topic` defaulting to `io.kanbancode.mobile`), signed as an ES256 provider token. The Mac app and `kanban-code-server` read the same field; Settings > Notifications on the Mac sets it. When `notifications.pushoverMode` is `enabled` with `pushoverToken` and `pushoverUserKey` set, the same master also sends the alert to Pushover (`PhonePushFanout`): the silent copy goes only to APNs, the time sensitive alert to both, and a send counts as failed only when every channel failed.
+
+- First a passive alert (no sound), then a `time-sensitive` one when the policy escalates. Both carry `apns-collapse-id: <request id>`, so the alert replaces the passive copy.
+- The payload's `kanbancode` key holds `attention` (request id), `card` and `machine`. Tapping the notification opens the card; with no card it opens the request.
+- A resolved request sends a background push `{"aps": {"content-available": 1}, "kanbancode": {"withdraw": "<request id>"}}` and the app removes the delivered notification.
+- APNs answers 410, or 400 `BadDeviceToken`, for a dead token: the master forgets it. 429, 5xx and `ExpiredProviderToken` get one retry.
 
 ## Several masters
 

@@ -219,6 +219,7 @@ final class AppComposition {
         engine.cardTokenOwner = { [vault] token in await vault.cardTokens.issuedCard(of: token) }
         engine.cardHasToken = { [vault] cardId in await vault.cardTokens.hasToken(cardId: cardId) }
         engine.vaultUnsealed = { [vault] id, unsealed in await vault.broker.deliver(id: id, unsealed: unsealed) }
+        engine.ssoCredentials = MacVaultDevice.exportedSsoCredentials
         Task { await vault.start() }
 
         // Decisions agents wait on: Mac notification, then the phone.
@@ -229,10 +230,11 @@ final class AppComposition {
             guard let boardStore else { return }
             await presence.follow(store: boardStore)
         }
+        let phoneDevices = RemoteDeviceStore()
         let attentionCenter = AttentionCenter(
             settings: notifications.attentionPolicy,
             mac: DockAttentionNotifier(MacAttentionNotificationClient()),
-            phone: notifications.phoneSender,
+            phone: notifications.phoneSender(devices: phoneDevices),
             localPresence: { presence.snapshot() },
             cardName: { [weak boardStore] id in
                 await MainActor.run { id.flatMap { boardStore?.state.links[$0]?.displayTitle } }
@@ -249,7 +251,7 @@ final class AppComposition {
         Task { await engine.runAttentionPeerSync(presence: { presence.snapshot() }) }
         NotificationCenter.default.addObserver(forName: .kanbanCodeSettingsChanged, object: nil, queue: .main) { _ in
             let notifications = Self.readNotificationSettings()
-            Task { await attentionCenter.configure(settings: notifications.attentionPolicy, phone: notifications.phoneSender) }
+            Task { await attentionCenter.configure(settings: notifications.attentionPolicy, phone: notifications.phoneSender(devices: phoneDevices)) }
         }
         AppServices.resolveAttention = { [weak engine] id, resolution, unsealed, noteFollows in
             guard let engine else { return "Kanban Code is still starting." }

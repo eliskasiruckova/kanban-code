@@ -20,6 +20,10 @@ enum RemoteOpenAPI {
     "/v1/me": {
       "get": {"summary": "The device the token belongs to", "responses": {"200": {"description": "ok", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Device"}}}}, "401": {"$ref": "#/components/responses/Error"}}}
     },
+    "/v1/me/push": {
+      "put": {"summary": "Register this device's APNs token; the master sends attention requests to it (full scope)", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PushRegistration"}}}}, "responses": {"204": {"description": "saved"}, "400": {"$ref": "#/components/responses/Error"}, "403": {"$ref": "#/components/responses/Error"}}},
+      "delete": {"summary": "Stop pushes to this device", "responses": {"204": {"description": "removed"}, "403": {"$ref": "#/components/responses/Error"}}}
+    },
     "/v1/board": {
       "parameters": [{"$ref": "#/components/parameters/All"}],
       "get": {"summary": "The working set (no archived, no All Sessions, the 30 most recent Done) and projects; all=1 for every card", "responses": {"200": {"description": "ok", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Board"}}}}, "401": {"$ref": "#/components/responses/Error"}}}
@@ -186,7 +190,8 @@ enum RemoteOpenAPI {
     "responses": {"Error": {"description": "refused", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},
     "schemas": {
       "Error": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string"}}},
-      "Health": {"type": "object", "properties": {"app": {"type": "string"}, "version": {"type": "string"}, "apiVersion": {"type": "integer"}, "hostName": {"type": "string"}, "features": {"type": "array", "items": {"type": "string", "enum": ["images", "queue", "terminalScroll", "machines", "cardActions", "worktrees", "sideChat", "slashCommands", "cardSearch", "fork", "conversations", "files"]}, "description": "what the server supports beyond apiVersion 1; missing on older servers"}}},
+      "PushRegistration": {"type": "object", "required": ["token", "environment", "bundleId"], "properties": {"token": {"type": "string", "description": "APNs device token, hex"}, "environment": {"type": "string", "enum": ["sandbox", "production"]}, "bundleId": {"type": "string"}, "updatedAt": {"type": "string", "format": "date-time"}}},
+      "Health": {"type": "object", "properties": {"app": {"type": "string"}, "version": {"type": "string"}, "apiVersion": {"type": "integer"}, "hostName": {"type": "string"}, "features": {"type": "array", "items": {"type": "string", "enum": ["images", "queue", "terminalScroll", "machines", "cardActions", "worktrees", "sideChat", "slashCommands", "cardSearch", "fork", "conversations", "files", "push"]}, "description": "what the server supports beyond apiVersion 1; missing on older servers"}}},
       "Device": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "scope": {"type": "string", "enum": ["full", "agent"]}, "createdAt": {"type": "string", "format": "date-time"}, "lastSeenAt": {"type": ["string", "null"], "format": "date-time"}}},
       "PR": {"type": "object", "properties": {"number": {"type": "integer"}, "url": {"type": ["string", "null"]}, "title": {"type": ["string", "null"]}, "status": {"type": ["string", "null"], "description": "open, draft, merged or closed"}}},
       "Terminal": {"type": "object", "properties": {"sessionName": {"type": "string"}, "label": {"type": "string"}, "isPrimary": {"type": "boolean"}}},
@@ -220,7 +225,9 @@ enum RemoteOpenAPI {
           "updatedAt": {"type": "string", "format": "date-time"},
           "machineId": {"type": ["string", "null"], "description": "the master that owns the card; send its prompts, transcript and terminal calls there"},
           "machineName": {"type": ["string", "null"]},
-          "usageLimit": {"type": "object", "description": "the card's assistant stopped on its plan's usage limit; present only while it holds", "required": ["window"], "properties": {"window": {"type": "string", "description": "five_hour, seven_day, ... as rush names it"}, "resetsAt": {"type": "string", "format": "date-time"}}}
+          "usageLimit": {"type": "object", "description": "the card's assistant stopped on its plan's usage limit; present only while it holds", "required": ["window"], "properties": {"window": {"type": "string", "description": "five_hour, seven_day, ... as rush names it"}, "resetsAt": {"type": "string", "format": "date-time"}}},
+          "origin": {"type": "string", "enum": ["human", "agent"], "default": "human", "description": "who created the card: agent for subagents, tasks from agent-scope devices and tasks a CLI asked for from inside an assistant session; left out for human; read anything else as agent"},
+          "lazeAgent": {"type": "object", "description": "the Laze agent that listens in the card's session, from the owner's Laze CLI profiles", "required": ["id", "name", "faceSeed"], "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "faceSeed": {"type": "string", "description": "seed of Laze's generated face"}, "imageUrl": {"type": "string", "description": "an uploaded picture, a signed link that may expire"}, "emoji": {"type": "string", "description": "a face that is one emoji"}}}
         }
       },
       "MachineList": {"type": "object", "properties": {"machines": {"type": "array", "items": {"type": "object", "required": ["name", "kind"], "properties": {"id": {"type": "string", "description": "machine id of a master"}, "name": {"type": "string", "description": "what TaskRequest.machine accepts"}, "kind": {"type": "string", "enum": ["this", "master", "ssh"]}, "online": {"type": "boolean"}, "alwaysOn": {"type": "boolean"}}}}}},
@@ -237,6 +244,7 @@ enum RemoteOpenAPI {
           "project": {"type": "string", "description": "a project path, or a project name as the board lists it"},
           "prompt": {"type": "string"},
           "human": {"type": "boolean", "description": "true only when the human typed the prompt himself in the app; ignored for scope agent"},
+          "origin": {"type": "string", "enum": ["human", "agent"], "description": "who asks for the card; always agent for scope agent; omitted reads as human"},
           "name": {"type": "string"},
           "worktree": {"type": "string", "description": "worktree name, empty for a random one; omit to run in the project checkout"},
           "assistant": {"type": "string", "description": "claude, codex or gemini"},

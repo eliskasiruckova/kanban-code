@@ -427,6 +427,9 @@ public final class RemoteControlServer: Sendable {
                 }
                 return .response(.json(try await host.runCLI(body)))
             }
+            if rest == ["me", "push"] {
+                return .response(routePush(method: method, body: request.body, device: device))
+            }
             if rest.first == "attention" {
                 return .response(try await routeAttention(method: method, rest: rest, body: request.body, device: device))
             }
@@ -516,7 +519,10 @@ public final class RemoteControlServer: Sendable {
                 }
                 _ = try RemotePromptImages.decode(body.images)
                 // An agent's task is never the human's, whatever it claims.
-                if device.scope == .agent { body.human = nil }
+                if device.scope == .agent {
+                    body.human = nil
+                    body.origin = .agent
+                }
                 return .response(.json(try await host.createTask(body), status: 201))
 
             case ("POST", "cards/*/prompt"):
@@ -692,6 +698,33 @@ public final class RemoteControlServer: Sendable {
         }
     }
 
+    /// The iPhone app's APNs token: only a full scope device (the human's
+    /// phone) takes attention pushes.
+    private func routePush(method: String, body: Data, device: RemoteDevice) -> RemoteHTTPResponse {
+        guard device.scope == .full else { return .error(403, "the \(device.scope.rawValue) scope cannot take pushes") }
+        switch method {
+        case "PUT":
+            guard let registration = try? JSONDecoder.remote.decode(RemotePushRegistration.self, from: body),
+                  registration.isValid else {
+                return .error(400, "body must be {\"token\": \"<hex>\", \"environment\": \"sandbox\"|\"production\", \"bundleId\"}")
+            }
+            do {
+                return try devices.setPush(deviceId: device.id, registration) ? .noContent : .error(404, "device \(device.id) is no longer paired")
+            } catch {
+                return .error(500, "could not save the push token: \(error)")
+            }
+        case "DELETE":
+            do {
+                _ = try devices.setPush(deviceId: device.id, nil)
+                return .noContent
+            } catch {
+                return .error(500, "could not remove the push token: \(error)")
+            }
+        default:
+            return .error(405, "method \(method) not allowed on /v1/me/push")
+        }
+    }
+
     private func routeAttention(method: String, rest: [String], body: Data, device: RemoteDevice) async throws -> RemoteHTTPResponse {
         switch (method, rest.count) {
         case ("GET", 1):
@@ -714,6 +747,10 @@ public final class RemoteControlServer: Sendable {
                                             unsealed: resolve.unsealed, note: resolve.note,
                                             noteFollows: resolve.noteFollows ?? false)
             return .noContent
+        case ("POST", 3) where rest[2] == "sso":
+            // Credentials go back to the caller: only a master or the owner's device.
+            guard device.scope.actsForOwner else { return .error(403, "the \(device.scope.rawValue) scope cannot mint AWS credentials") }
+            return .json(AttentionSsoResponse(credentials: try await host.mintAttentionSso(id: rest[1])))
         case ("POST", 3) where rest[2] == "note":
             guard device.scope.actsForOwner else { return .error(403, "the \(device.scope.rawValue) scope cannot resolve attention requests") }
             guard let noted = try? JSONDecoder.remote.decode(AttentionNoteRequest.self, from: body) else {

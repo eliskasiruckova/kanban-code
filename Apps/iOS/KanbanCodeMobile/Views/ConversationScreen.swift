@@ -6,10 +6,12 @@ import KanbanCodeRemoteKit
 struct FleetConversationScreen: View {
     let route: ConversationRoute
     let fleet: FleetModel
+    /// Closes the conversation where dismiss cannot, as the root of a stack.
+    var onClose: (() -> Void)?
 
     var body: some View {
         if let entry = fleet.entry(cardId: route.cardId) {
-            ConversationScreen(route: route, board: entry.master)
+            ConversationScreen(route: route, board: entry.master, onClose: onClose)
                 .id(entry.master.server.id)
         } else {
             ContentUnavailableView("Card not found", systemImage: "questionmark.square.dashed",
@@ -34,11 +36,13 @@ struct ConversationScreen: View {
     @State private var newTitle = ""
     @FocusState private var composerFocused: Bool
     @Environment(\.dismiss) private var dismiss
+    private let onClose: (() -> Void)?
 
     private static let bottomID = "conversation-bottom"
 
-    init(route: ConversationRoute, board: BoardModel, model: ConversationModel? = nil) {
+    init(route: ConversationRoute, board: BoardModel, model: ConversationModel? = nil, onClose: (() -> Void)? = nil) {
         self.board = board
+        self.onClose = onClose
         focusesComposer = route.focusesComposer
         _model = State(initialValue: model ?? ConversationModel(cardId: route.cardId, id: route.id, board: board))
         // Its own draft, apart from the card's main chat.
@@ -104,6 +108,8 @@ struct ConversationScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
         .sensoryFeedback(.success, trigger: sentCount)
+        // Shown anew: a mark unread from before no longer holds.
+        .onAppear { model.opened() }
         .refreshable { await model.refresh() }
         // Board events carry the summary: a reply, a title, a read on
         // another device.
@@ -172,8 +178,17 @@ struct ConversationScreen: View {
             Menu {
                 Button("Rename", systemImage: "pencil", action: startRename)
                 .accessibilityIdentifier("conversationRename")
-                Button("Archive", systemImage: "archivebox", role: .destructive) { archive() }
-                    .accessibilityIdentifier("conversationArchive")
+                Button(model.conversation?.unread == true ? "Mark as Read" : "Mark as Unread",
+                       systemImage: model.conversation?.unread == true ? "envelope.open" : "envelope.badge",
+                       action: toggleRead)
+                    .accessibilityIdentifier("conversationToggleRead")
+                if model.conversation?.archived == true {
+                    Button("Unarchive", systemImage: "tray.and.arrow.up") { unarchive() }
+                        .accessibilityIdentifier("conversationUnarchive")
+                } else {
+                    Button("Archive", systemImage: "archivebox", role: .destructive) { archive() }
+                        .accessibilityIdentifier("conversationArchive")
+                }
             } label: {
                 Label("Conversation", systemImage: "ellipsis.circle")
             }
@@ -195,6 +210,7 @@ struct ConversationScreen: View {
                 PromptComposer(card: card, board: board, draft: draft, conversation: model.id, sendError: $sendError,
                                focused: $composerFocused, maxLines: 6, onInterrupt: interrupt, onSent: { text, images, id in
                                    sentCount += 1
+                                   model.interacted()
                                    model.appendPending(text, images: images, id: id)
                                    Task { await model.refresh() }
                                }) {
@@ -230,6 +246,18 @@ struct ConversationScreen: View {
         }
     }
 
+    /// Unread stays while it is open, until it is opened again or sent in.
+    private func toggleRead() {
+        let markUnread = model.conversation?.unread != true
+        Task {
+            do {
+                if markUnread { try await model.markUnread() } else { try await model.setRead() }
+            } catch {
+                actionError = "Could not mark the conversation \(markUnread ? "unread" : "read"): \(error.localizedDescription)"
+            }
+        }
+    }
+
     private func rename() {
         let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, title != model.conversation?.title else { return }
@@ -247,9 +275,20 @@ struct ConversationScreen: View {
             do {
                 try await model.archive()
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-                dismiss()
+                if let onClose { onClose() } else { dismiss() }
             } catch {
                 actionError = "Could not archive the conversation: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func unarchive() {
+        Task {
+            do {
+                try await model.setArchived(false)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            } catch {
+                actionError = "Could not unarchive the conversation: \(error.localizedDescription)"
             }
         }
     }

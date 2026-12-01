@@ -28,6 +28,23 @@ struct BoardScreen: View {
     @State private var conversationError: String?
     /// Project name the board is narrowed to, "" for every project.
     @AppStorage("projectFilter.fleet") private var projectFilter = ""
+    /// The board leaves out the cards agents created. Per phone.
+    @AppStorage("hidesAgentCards") private var hidesAgentCards = false
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    /// The sidebar was hidden with its button, kept across launches.
+    @SceneStorage("sidebarHidden") private var sidebarHidden = false
+    /// Size of the split view, to tell a display too narrow for the
+    /// sidebar beside a card (an unfolded Duo held upright, an iPad in
+    /// portrait).
+    @State private var splitSize: CGSize = .zero
+    /// On a narrow display the sidebar lies over the card; it shows until a
+    /// card is picked, or when opened with its button.
+    @State private var overlaySidebarShown = false
+    /// The cards and conversations opened one after another, for Back and
+    /// Forward (Cmd+[ and Cmd+]), as on the Mac.
+    @State private var history = NavigationHistory<BoardRoute>()
+    /// The next change of the open card comes from Back or Forward.
+    @State private var isWalkingHistory = false
 
     /// Cards shown per column before a "Show all" row.
     private static let columnPreviewCount = ProcessInfo.processInfo.environment["KANBANCODE_COLUMN_PREVIEW"].flatMap(Int.init) ?? 15
@@ -42,21 +59,20 @@ struct BoardScreen: View {
     private var single: BoardModel? { fleet.isMulti ? nil : fleet.masters.first }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        // One navigation state for both widths: compact width (an iPhone, a
+        // folded iPhone Duo) collapses the split view into a single stack,
+        // regular width (an iPad, an unfolded iPhone Duo) shows the board in
+        // the sidebar and the open card beside it. `path.first` is what the
+        // sidebar selects, the rest is pushed over it in the detail column,
+        // so folding or unfolding keeps the open card open.
+        NavigationSplitView(columnVisibility: columns) {
             content
                 .navigationTitle(title)
                 .navigationSubtitle(subtitle)
                 .searchable(text: $search, prompt: "Search cards and conversations")
                 .refreshable { await refreshAll() }
+                .scrollDismissesKeyboard(.immediately)
                 .toolbar { toolbar }
-                .navigationDestination(for: BoardRoute.self) { route in
-                    switch route {
-                    case .card(let id):
-                        FleetCardScreen(cardId: id, fleet: fleet)
-                    case .conversation(let conversation):
-                        FleetConversationScreen(route: conversation, fleet: fleet)
-                    }
-                }
                 .cardActions(actions)
                 .alert("Rename conversation", isPresented: $renamingConversation) {
                     TextField("Title", text: $newConversationTitle)
@@ -72,14 +88,35 @@ struct BoardScreen: View {
                 } message: {
                     Text(conversationError ?? "")
                 }
+                // The system's sidebar width, held in every posture: a
+                // half-open iPhone Duo would otherwise widen the sidebar to
+                // the fold, and the display is one screen, not two halves.
+                .navigationSplitViewColumnWidth(320)
+        } detail: {
+            NavigationStack(path: detailPath) {
+                detailRoot
+                    .navigationDestination(for: BoardRoute.self) { destination($0) }
+                    .toolbar { historyButtons }
+                    .background { hiddenBackShortcut }
+            }
+        }
+        .sidebarOverCard(isNarrow)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { splitSize = $0 }
+        .onChange(of: path.first) { old, new in
+            overlaySidebarShown = false
+            if isWalkingHistory {
+                isWalkingHistory = false
+            } else {
+                history.record(from: old, to: new)
+            }
         }
         .task { fleet.start() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { fleet.reconnectDown() }
         }
         .onChange(of: search) { _, text in older.update(text) }
-        .onChange(of: path.isEmpty) { _, isEmpty in
-            covered = isEmpty ? nil : (sections(of: fleet.cards), downMasters, olderRows, conversationHits)
+        .onChange(of: isCovered) { _, isCovered in
+            covered = isCovered ? (sections(of: fleet.cards), downMasters, olderRows, conversationHits) : nil
         }
         .sheet(isPresented: $showNewTask) {
             NewTaskSheet(fleet: fleet) { card, master in
@@ -102,6 +139,141 @@ struct BoardScreen: View {
         .onReceive(NotificationCenter.default.publisher(for: .openAttention)) { note in
             attentionFocus = note.object as? String
             showAttention = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openCard)) { note in
+            if let id = note.object as? String { path = [.card(id)] }
+        }
+    }
+
+    /// What the split view shows: the sidebar unless the user hid it. Only
+    /// the user's own changes at regular width are kept. Going to the
+    /// background or to the app switcher resizes the scene, and the split
+    /// view collapses to compact width and back, writing `.detailOnly` on
+    /// the way; taking that would leave the sidebar hidden on return.
+    private var columns: Binding<NavigationSplitViewVisibility> {
+        Binding(get: {
+            if isNarrow { return path.isEmpty || overlaySidebarShown ? .all : .detailOnly }
+            return sidebarHidden ? .detailOnly : .all
+        }, set: { visibility in
+            guard horizontalSizeClass == .regular, scenePhase == .active else { return }
+            if isNarrow {
+                overlaySidebarShown = visibility != .detailOnly
+            } else {
+                sidebarHidden = visibility == .detailOnly
+            }
+        })
+    }
+
+    /// Too narrow for the sidebar and a comfortable card side by side:
+    /// taller than wide, or under the sidebar plus 440 pt. The size is
+    /// inside the safe area, so a landscape Duo measures about 880 pt.
+    private var isNarrow: Bool {
+        splitSize.width > 0 && (splitSize.height > splitSize.width || splitSize.width < 760)
+    }
+
+    // MARK: History
+
+    private func isAvailable(_ route: BoardRoute) -> Bool {
+        switch route {
+        case .card(let id): fleet.entry(cardId: id) != nil
+        case .conversation(let conversation): fleet.entry(cardId: conversation.cardId) != nil
+        }
+    }
+
+    private var canGoBack: Bool { history.canGoBack(from: path.first, isAvailable: isAvailable) }
+    private var canGoForward: Bool { history.canGoForward(from: path.first, isAvailable: isAvailable) }
+
+    private func goBack() {
+        guard let route = history.back(from: path.first, isAvailable: isAvailable) else { return }
+        isWalkingHistory = true
+        path = [route]
+    }
+
+    private func goForward() {
+        guard let route = history.forward(from: path.first, isAvailable: isAvailable) else { return }
+        isWalkingHistory = true
+        path = [route]
+    }
+
+    /// Back and Forward through the opened cards. Beside the sidebar they
+    /// show as a pair, greyed when there is nowhere to go. In a single
+    /// stack (an iPhone, a folded Duo) the bar's own back already leads to
+    /// the board, so a second back chevron would read as the same button:
+    /// only Forward shows there, and only when there is somewhere to go.
+    /// Cmd+[ walks back in both.
+    @ToolbarContentBuilder private var historyButtons: some ToolbarContent {
+        if horizontalSizeClass == .regular {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button("Back", systemImage: "chevron.backward", action: goBack)
+                    .disabled(!canGoBack)
+                    .keyboardShortcut("[", modifiers: .command)
+                    .accessibilityIdentifier("historyBack")
+                Button("Forward", systemImage: "chevron.forward", action: goForward)
+                    .disabled(!canGoForward)
+                    .keyboardShortcut("]", modifiers: .command)
+                    .accessibilityIdentifier("historyForward")
+            }
+        } else {
+            if canGoForward {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Forward", systemImage: "chevron.forward", action: goForward)
+                        .keyboardShortcut("]", modifiers: .command)
+                        .accessibilityIdentifier("historyForward")
+                }
+            }
+        }
+    }
+
+    /// Cmd+[ in a single stack, where no Back button shows.
+    @ViewBuilder private var hiddenBackShortcut: some View {
+        if horizontalSizeClass != .regular {
+            Button("Previous card", action: goBack)
+                .keyboardShortcut("[", modifiers: .command)
+                .disabled(!canGoBack)
+                .opacity(0)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// The board is out of sight under an open card: only in a single stack.
+    private var isCovered: Bool {
+        !path.isEmpty && horizontalSizeClass != .regular
+    }
+
+    /// What the sidebar selects: the first screen over the board.
+    private var selection: Binding<BoardRoute?> {
+        Binding(get: { path.first }, set: { route in path = route.map { [$0] } ?? [] })
+    }
+
+    /// The screens pushed over the selected one in the detail column.
+    private var detailPath: Binding<[BoardRoute]> {
+        Binding(get: { Array(path.dropFirst()) }, set: { rest in
+            if let first = path.first { path = [first] + rest }
+        })
+    }
+
+    @ViewBuilder private var detailRoot: some View {
+        if let route = path.first {
+            destination(route, isRoot: true)
+                .id(route)
+        } else {
+            ContentUnavailableView("No card open", systemImage: "sidebar.left",
+                                   description: Text("Pick a card on the board to see its chat and terminal."))
+                .accessibilityIdentifier("noCardOpen")
+        }
+    }
+
+    @ViewBuilder private func destination(_ route: BoardRoute, isRoot: Bool = false) -> some View {
+        switch route {
+        case .card(let id):
+            FleetCardScreen(cardId: id, fleet: fleet)
+        case .conversation(let conversation):
+            // Opened from the board, the conversation is the detail column's
+            // root, where dismiss has nothing to pop; closing it clears the
+            // selection instead.
+            FleetConversationScreen(route: conversation, fleet: fleet,
+                                    onClose: isRoot ? { path = [] } : nil)
         }
     }
 
@@ -218,7 +390,7 @@ struct BoardScreen: View {
                     ContentUnavailableView.search(text: search)
                 }
             } else {
-                List {
+                List(selection: selection) {
                     attentionSection
                     machineStatusSection
                     if isSearching && !conversations.isEmpty { conversationSection(conversations) }
@@ -238,6 +410,7 @@ struct BoardScreen: View {
                                 // straight from the board, so back lands there.
                                 ForEach(entry.card.conversations) { conversation in
                                     Button {
+                                        ConversationReadHoldStore.opened(board: entry.master, cardId: entry.card.id, id: conversation.id)
                                         path = [.conversation(ConversationRoute(cardId: entry.card.id, id: conversation.id))]
                                     } label: {
                                         ConversationRow(conversation: conversation)
@@ -326,6 +499,9 @@ struct BoardScreen: View {
         Section {
             ForEach(hits) { hit in
                 Button {
+                    if let owner = fleet.entry(cardId: hit.entry.cardId)?.master {
+                        ConversationReadHoldStore.opened(board: owner, cardId: hit.entry.cardId, id: hit.entry.conversation.id)
+                    }
                     path = [.conversation(ConversationRoute(cardId: hit.entry.cardId, id: hit.entry.conversation.id))]
                 } label: {
                     ConversationSearchRow(hit: hit)
@@ -411,11 +587,15 @@ struct BoardScreen: View {
                     }
                 }
                 Section {
+                    Toggle("Hide cards agents created", systemImage: "person.crop.circle", isOn: $hidesAgentCards)
+                        .accessibilityIdentifier("hideAgentCards")
+                }
+                Section {
                     Button("Archived cards", systemImage: "archivebox") { showArchived = true }
                         .accessibilityIdentifier("showArchived")
                 }
             } label: {
-                Label("Board", systemImage: projectFilter.isEmpty
+                Label("Board", systemImage: projectFilter.isEmpty && !hidesAgentCards
                       ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
             }
             .disabled(fleet.onlineMasters.isEmpty && projects.isEmpty)
@@ -501,9 +681,12 @@ struct BoardScreen: View {
         // The same rule as the masters' search: every word, any field.
         let query = CardSearchQuery(search)
         let filterName = filteredProjectName
+        // A search looks through every card, the ones agents created too.
+        let hidesAgentCards = hidesAgentCards && !isSearching
         let visible = entries.filter { entry in
             let card = entry.card
             guard !card.archived else { return false }
+            if hidesAgentCards, card.origin == .agent { return false }
             if !projectFilter.isEmpty, card.projectPath != projectFilter, card.projectName == nil || card.projectName != filterName {
                 return false
             }
@@ -561,4 +744,17 @@ enum OlderSearchNote {
                                             BoardModel(preview: PreviewData.boxBoard, name: "rchaves-platform", online: false)]))
         .environment(ServerStore())
         .environment(PairingCoordinator())
+}
+
+private extension View {
+    /// Narrow, the sidebar lies over the card, as on an iPad in portrait;
+    /// wide, the two share the display.
+    @ViewBuilder
+    func sidebarOverCard(_ isNarrow: Bool) -> some View {
+        if isNarrow {
+            navigationSplitViewStyle(.prominentDetail)
+        } else {
+            navigationSplitViewStyle(.balanced)
+        }
+    }
 }

@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import KanbanCodeCore
+import KanbanCodeRemoteKit
 import struct KanbanCodeCore.Link
 
 struct ListBoardView: View {
@@ -99,6 +100,12 @@ struct ListBoardView: View {
             // engine while it reconciles the row across section boundaries.
             // There are only a handful of sections; row bodies remain lazy.
             VStack(alignment: .leading, spacing: 0) {
+                if let attention = store.state.attentionBanner {
+                    AttentionSidebarBanner(summary: attention)
+                        .padding(.horizontal, 10)
+                        .padding(.top, 8)
+                        .padding(.bottom, 10)
+                }
                 channelsSection
                 pinnedCardsSection
                 ForEach(sections, id: \.kind) { section in
@@ -879,6 +886,13 @@ private struct ListCardRowView: View {
 
                 // Row 2: metadata badges
                 HStack(spacing: 6) {
+                    if let agent = card.lazeAgent {
+                        LazeAgentLabel(agent: agent, faceSize: CGFloat(13).scaled)
+                            .font(.app(.caption2))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
                     CardBadgesRow(card: card)
 
                     if let projectName = card.projectName {

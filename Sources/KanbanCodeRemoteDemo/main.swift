@@ -108,7 +108,9 @@ final class DemoHost: RemoteControlHost {
         /// The card with the summaries of its conversations not archived.
         var listed: RemoteCard {
             var card = card
-            card.conversations = ConversationLog.fold(conversationLog).map(\.summary).filter { !$0.archived }
+            let all = ConversationLog.fold(conversationLog).map(\.summary)
+            card.conversations = all.filter { !$0.archived }
+            card.archivedConversationCount = all.count { $0.archived }
             return card
         }
     }
@@ -141,6 +143,13 @@ final class DemoHost: RemoteControlHost {
     /// Prefix of the ids of this master's cards.
     let idPrefix: String
 
+    /// The Laze agents of the demo's sessions, by card.
+    static let lazeAgents: [String: RemoteLazeAgent] = [
+        "card_rush": RemoteLazeAgent(id: "agent_demo_billing", name: "Billing Helper"),
+        "card_long": RemoteLazeAgent(id: "agent_demo_release", name: "Release Notes", faceSeed: "notes7"),
+        "box_backfill": RemoteLazeAgent(id: "agent_demo_data", name: "Data Ops"),
+    ]
+
     init(rushId: String?, tmuxSocket: String? = nil, machine: RemoteMachine? = nil, cards flavor: String = "default",
          foreign: RemoteMachine? = nil) {
         self.tmuxSocket = tmuxSocket
@@ -162,7 +171,10 @@ final class DemoHost: RemoteControlHost {
                 prs: prs, queuedPromptCount: queued,
                 queuedPrompts: (0..<queued).map { RemoteQueuedPrompt(id: "prompt_seed\($0)", text: "Also run the e2e suite once it passes") },
                 lastActivity: now.addingTimeInterval(-minutesAgo * 60), updatedAt: now,
-                machineId: machine?.id, machineName: machine?.name
+                machineId: machine?.id, machineName: machine?.name,
+                // A Laze agent listens in some sessions; agents created some cards.
+                origin: ["card_long", "card_catchup", "box_deploy"].contains(id) ? .agent : .human,
+                lazeAgent: Self.lazeAgents[id]
             )
         }
         func archived(_ card: RemoteCard) -> RemoteCard {
@@ -200,7 +212,7 @@ final class DemoHost: RemoteControlHost {
             .init(card: card("card_codex", "Speed up the search index", .inReview, project: 1, runtime: .tmux, live: false,
                              prs: [RemotePR(number: 412, url: "https://github.com/acme/acme-api/pull/412", title: "perf: faster search index", status: "open")],
                              minutesAgo: 90),
-                  messages: Self.conversation("Speed up the search index")),
+                  messages: Self.conversation("Speed up the search index", startedAgo: 3 * 86_400)),
             .init(card: card("card_long", "Write the release notes", .waiting, project: 1, runtime: .tmux, live: true, minutesAgo: 20),
                   messages: Self.longEnding("Write the release notes")),
             .init(card: card("card_catchup", "Move the reports to the new API", .waiting, project: 1, runtime: .tmux, live: true, minutesAgo: 25),
@@ -231,11 +243,18 @@ final class DemoHost: RemoteControlHost {
         }
     }
 
-    /// Two conversations of card_wait: one waiting on the human and unread,
-    /// one waiting on the agent with no title yet.
+    /// Conversations of card_wait: one waiting on the human and unread, one
+    /// waiting on the agent with no title yet, and an archived one.
     static func seedConversations(now: Date) -> Data {
         let t = now.addingTimeInterval(-3600)
         let events: [ConversationEvent] = [
+            .created("still-lark", at: t.addingTimeInterval(-7200)),
+            .message("still-lark", id: "o1", role: .human, text: "Which icon set should the toolbar use?",
+                     at: t.addingTimeInterval(-7140)),
+            .message("still-lark", id: "o2", role: .agent, text: "SF Symbols, to match the rest of the app.",
+                     at: t.addingTimeInterval(-7080)),
+            .title("still-lark", "Toolbar icons", by: "agent", at: t.addingTimeInterval(-7080)),
+            .archived("still-lark", true, at: t.addingTimeInterval(-7000)),
             .created("calm-heron", at: t),
             .message("calm-heron", id: "q1", role: .human, text: "Can the toggle keep the system setting as a third option?",
                      at: t.addingTimeInterval(60)),
@@ -255,9 +274,11 @@ final class DemoHost: RemoteControlHost {
         return events.reduce(into: Data()) { $0.append($1.line()) }
     }
 
-    static func conversation(_ task: String) -> [RemoteMessage] {
+    /// `startedAgo` is how long ago the session started, in seconds: an hour
+    /// keeps every message from today, days put day and month on the times.
+    static func conversation(_ task: String, startedAgo: TimeInterval = 3600) -> [RemoteMessage] {
         var out: [RemoteMessage] = []
-        var t = Date().addingTimeInterval(-3600)
+        var t = Date().addingTimeInterval(-startedAgo)
         func add(_ role: RemoteMessage.Role, _ text: String) {
             t = t.addingTimeInterval(40)
             out.append(RemoteMessage(id: "\(out.count)", role: role, text: text, at: t))

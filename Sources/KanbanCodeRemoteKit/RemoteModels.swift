@@ -38,9 +38,12 @@ public enum RemoteAPI {
         public static let conversations = "conversations"
         /// `POST /v1/cards/{id}/files`: any file for a prompt, by path.
         public static let files = "files"
+        /// `PUT /v1/me/push` and `DELETE /v1/me/push`: the iPhone app's APNs
+        /// device token, which the master sends attention requests to.
+        public static let push = "push"
     }
 
-    public static let features = [Feature.images, Feature.queue, Feature.terminalScroll, Feature.machines, Feature.cardActions, Feature.worktrees, Feature.sideChat, Feature.slashCommands, Feature.cardSearch, Feature.fork, Feature.conversations, Feature.files]
+    public static let features = [Feature.images, Feature.queue, Feature.terminalScroll, Feature.machines, Feature.cardActions, Feature.worktrees, Feature.sideChat, Feature.slashCommands, Feature.cardSearch, Feature.fork, Feature.conversations, Feature.files, Feature.push]
 }
 
 /// What a device may do. `full` is a phone: everything, terminals included.
@@ -96,6 +99,36 @@ public struct RemoteDevice: Codable, Sendable, Equatable, Identifiable {
         self.scope = scope
         self.createdAt = createdAt
         self.lastSeenAt = lastSeenAt
+    }
+}
+
+/// The APNs device token an iPhone registers with a master
+/// (`PUT /v1/me/push`), so the master can push to it directly.
+public struct RemotePushRegistration: Codable, Sendable, Equatable {
+    public enum Environment: String, Codable, Sendable {
+        /// Builds Xcode installs (development signing).
+        case sandbox
+        /// TestFlight and App Store builds.
+        case production
+    }
+
+    /// The device token, lowercase hex.
+    public var token: String
+    public var environment: Environment
+    /// The app's bundle id, the APNs topic.
+    public var bundleId: String
+    public var updatedAt: Date?
+
+    public init(token: String, environment: Environment, bundleId: String, updatedAt: Date? = nil) {
+        self.token = token
+        self.environment = environment
+        self.bundleId = bundleId
+        self.updatedAt = updatedAt
+    }
+
+    /// A token is 32 or more bytes of hex.
+    public var isValid: Bool {
+        token.count >= 64 && token.count <= 200 && token.allSatisfy { $0.isHexDigit } && !bundleId.isEmpty
     }
 }
 
@@ -263,8 +296,16 @@ public struct RemoteCard: Codable, Sendable, Equatable, Identifiable {
     public var sessionStatus: RemoteSessionStatus?
     /// The card's conversations that are not archived, most recent first.
     public var conversations: [RemoteConversation]
+    /// How many of the card's conversations are archived. They are listed
+    /// by `GET /v1/cards/{id}/conversations`.
+    public var archivedConversationCount: Int
     /// Its assistant stopped on a usage limit that still holds.
     public var usageLimit: RemoteUsageLimit?
+    /// Who created the card: the human, or an agent (a subagent, a task an
+    /// agent started over the API or the CLI). The JSON leaves out `human`.
+    public var origin: CardOrigin
+    /// The Laze agent that listens in the card's session, when there is one.
+    public var lazeAgent: RemoteLazeAgent?
 
     public init(
         id: String, title: String, column: RemoteColumn, projectPath: String? = nil, projectName: String? = nil,
@@ -275,7 +316,8 @@ public struct RemoteCard: Codable, Sendable, Equatable, Identifiable {
         pinnedSortOrder: Int? = nil, pinnedAt: Date? = nil,
         lastActivity: Date? = nil, updatedAt: Date, machineId: String? = nil, machineName: String? = nil,
         sessionStatus: RemoteSessionStatus? = nil, conversations: [RemoteConversation] = [],
-        usageLimit: RemoteUsageLimit? = nil
+        archivedConversationCount: Int = 0,
+        usageLimit: RemoteUsageLimit? = nil, origin: CardOrigin = .human, lazeAgent: RemoteLazeAgent? = nil
     ) {
         self.id = id
         self.title = title
@@ -304,7 +346,10 @@ public struct RemoteCard: Codable, Sendable, Equatable, Identifiable {
         self.machineName = machineName
         self.sessionStatus = sessionStatus
         self.conversations = conversations
+        self.archivedConversationCount = archivedConversationCount
         self.usageLimit = usageLimit
+        self.origin = origin
+        self.lazeAgent = lazeAgent
     }
 }
 
@@ -403,7 +448,8 @@ extension RemoteCard {
 }
 
 /// The JSON of a card leaves out what is false, zero or empty (`isLive`,
-/// `isBusy`, `archived`, `queuedPromptCount`, `queuedPrompts`, `terminals`, `prs`) and nil
+/// `isBusy`, `archived`, `queuedPromptCount`, `queuedPrompts`, `terminals`, `prs`,
+/// `archivedConversationCount`) and nil
 /// optionals; decoding reads a missing key as that default. A board of
 /// thousands of cards stays small that way.
 extension RemoteCard {
@@ -412,6 +458,7 @@ extension RemoteCard {
         case isLive, isBusy, sessionId, terminals, prs, queuedPromptCount, queuedPrompts, parentCardId, archived, pinned
         case pinnedSortOrder, pinnedAt
         case lastActivity, updatedAt, machineId, machineName, sessionStatus, conversations, usageLimit
+        case archivedConversationCount, origin, lazeAgent
     }
 
     public init(from decoder: Decoder) throws {
@@ -445,7 +492,11 @@ extension RemoteCard {
             // A kind this client does not know yet reads as no status.
             sessionStatus: (try? c.decodeIfPresent(RemoteSessionStatus.self, forKey: .sessionStatus)) ?? nil,
             conversations: (try? c.decodeIfPresent([RemoteConversation].self, forKey: .conversations)) ?? [],
-            usageLimit: (try? c.decodeIfPresent(RemoteUsageLimit.self, forKey: .usageLimit)) ?? nil
+            archivedConversationCount: try c.decodeIfPresent(Int.self, forKey: .archivedConversationCount) ?? 0,
+            usageLimit: (try? c.decodeIfPresent(RemoteUsageLimit.self, forKey: .usageLimit)) ?? nil,
+            // An origin this client does not know yet reads as the human's.
+            origin: (try? c.decodeIfPresent(CardOrigin.self, forKey: .origin)) ?? .human,
+            lazeAgent: (try? c.decodeIfPresent(RemoteLazeAgent.self, forKey: .lazeAgent)) ?? nil
         )
     }
 
@@ -478,7 +529,10 @@ extension RemoteCard {
         try c.encodeIfPresent(machineName, forKey: .machineName)
         try c.encodeIfPresent(sessionStatus, forKey: .sessionStatus)
         if !conversations.isEmpty { try c.encode(conversations, forKey: .conversations) }
+        if archivedConversationCount != 0 { try c.encode(archivedConversationCount, forKey: .archivedConversationCount) }
         try c.encodeIfPresent(usageLimit, forKey: .usageLimit)
+        if origin != .human { try c.encode(origin, forKey: .origin) }
+        try c.encodeIfPresent(lazeAgent, forKey: .lazeAgent)
     }
 }
 
@@ -628,10 +682,14 @@ public struct RemoteTaskRequest: Codable, Sendable, Equatable {
     /// true when the human typed the prompt himself in the app. Ignored
     /// from an agent-scope device.
     public var human: Bool?
+    /// Who asks for the card. `agent` from a CLI that runs inside an agent
+    /// session; an agent-scope device always counts as `agent`. nil reads
+    /// as the human.
+    public var origin: CardOrigin?
 
     public init(project: String, prompt: String, name: String? = nil, worktree: String? = nil,
                 assistant: String? = nil, model: String? = nil, launch: Bool? = nil, images: [RemoteImage]? = nil,
-                machine: String? = nil, human: Bool? = nil) {
+                machine: String? = nil, human: Bool? = nil, origin: CardOrigin? = nil) {
         self.project = project
         self.prompt = prompt
         self.name = name
@@ -642,6 +700,7 @@ public struct RemoteTaskRequest: Codable, Sendable, Equatable {
         self.images = images
         self.machine = machine
         self.human = human
+        self.origin = origin
     }
 }
 

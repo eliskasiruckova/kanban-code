@@ -11,6 +11,9 @@ struct ChatPane: View {
     /// Starts a conversation that continues a message; nil when the master
     /// keeps no conversations.
     var onContinueInConversation: ((RemoteConversationCreate) -> Void)? = nil
+    /// Told when the composer gains or loses the keyboard, so the card can
+    /// give the chat the room its header takes.
+    var onComposingChange: ((Bool) -> Void)? = nil
 
     @State private var sendError: String?
     @State private var notice: String?
@@ -172,6 +175,16 @@ struct ChatPane: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
+        // A tap on the chat's empty space, below a short conversation,
+        // puts the keyboard away too.
+        .background {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { composerFocused = false }
+        }
+        // Typing, the card's bar is hidden and the chat runs to the top
+        // edge with no blur over it.
+        .scrollEdgeEffectHidden(composerFocused, for: .top)
         .overlay { emptyState }
         // The room the folded panel takes at the top of the chat comes and
         // goes in one step. Only the panel itself animates, inside its
@@ -201,8 +214,14 @@ struct ChatPane: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             bottomBar
                 .padding(.bottom, keyboardShortfall)
-                .background(Color(.systemBackground))
+                .background(Color(.systemBackground), ignoresSafeAreaEdges: .bottom)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("composerBar")
         }
+        .onChange(of: composerFocused) { _, focused in
+            withAnimation(Self.keyboardAnimation) { onComposingChange?(focused) }
+        }
+        .onDisappear { onComposingChange?(false) }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY.rounded() } action: { paneBottom = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { paneTop = $0 }
         .background {
@@ -372,9 +391,24 @@ struct ChatPane: View {
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(Color(.systemBackground))
+        .padding(.top, 8)
+        // Above the keyboard a small gap keeps the box off its edge. With
+        // the keyboard down the box goes into the home indicator's margin,
+        // like Messages, and stops just above the indicator.
+        .padding(.bottom, composerFocused ? 8 : -Self.homeIndicatorOverlap)
+        .animation(Self.keyboardAnimation, value: composerFocused)
     }
+
+    /// How far the composer reaches into the bottom safe area: all of it
+    /// but the 16 pt the home indicator needs.
+    private static var homeIndicatorOverlap: CGFloat {
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        return max(0, (window?.safeAreaInsets.bottom ?? 0) - 16)
+    }
+
+    /// Close to the keyboard's own slide in and out.
+    static let keyboardAnimation = Animation.easeOut(duration: 0.25)
 
     /// The most lines the composer text shows before it scrolls: eight,
     /// or fewer when the pane above the keyboard is too short for eight
@@ -640,6 +674,10 @@ struct MessageView: View {
     var loadImage: ((Int) async throws -> Data)?
     @State private var expanded = false
     @State private var showsWhole = false
+    /// A tap in the chat, which puts the keyboard away. A button in a
+    /// scroll view keeps its tap from the chat's own tap gesture, so the
+    /// buttons here call it themselves.
+    @Environment(\.selectableTextTap) private var onChatTap
 
     /// Characters of a message shown before "Show the whole message": a
     /// pasted log or a dump runs to hundreds of KB, which the phone lays out
@@ -662,6 +700,13 @@ struct MessageView: View {
                     .font(.caption.weight(.medium))
                     .frame(maxWidth: .infinity, alignment: message.role == .user ? .trailing : .leading)
                     .accessibilityIdentifier("showWholeMessage")
+            }
+            if let at = message.at, message.role == .user || message.role == .assistant {
+                Text(MessageTime.label(for: at))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: message.role == .user ? .trailing : .leading)
+                    .accessibilityIdentifier("messageTime")
             }
         }
     }
@@ -706,6 +751,7 @@ struct MessageView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .tool:
             Button {
+                onChatTap?()
                 withAnimation(.snappy) { expanded.toggle() }
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -740,6 +786,7 @@ struct MessageView: View {
     private func systemNote(detail: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
+                onChatTap?()
                 withAnimation(.snappy) { expanded.toggle() }
             } label: {
                 HStack(spacing: 6) {

@@ -31,13 +31,21 @@ targets:
         product: SwiftTerm
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.kanbancode.mobile
+        # A free personal team cannot use the paid team's App ID:
+        # Scripts/ios-device-refresh.sh builds those with KC_BUNDLE_ID_SUFFIX=.dev.
+        KC_BUNDLE_ID_SUFFIX: ""
+        PRODUCT_BUNDLE_IDENTIFIER: io.kanbancode.mobile$(KC_BUNDLE_ID_SUFFIX)
         PRODUCT_NAME: KanbanCodeMobile
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         GENERATE_INFOPLIST_FILE: "NO"
         INFOPLIST_FILE: KanbanCodeMobile/Info.plist
+      configs:
+        # Push needs the App ID's Push Notifications capability; Debug installs
+        # from Xcode (make ios-device) stay without it.
+        Release:
+          CODE_SIGN_ENTITLEMENTS: KanbanCodeMobile/KanbanCodeMobile.entitlements
     info:
       path: KanbanCodeMobile/Info.plist
       properties:
@@ -46,6 +54,9 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
+        ITSAppUsesNonExemptEncryption: false
+        UIBackgroundModes:
+          - remote-notification
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
@@ -60,6 +71,8 @@ targets:
         NSFaceIDUsageDescription: Confirm it is you before approving a request from an agent.
         NSCameraUsageDescription: Scan the pairing QR code shown by Kanban Code on your Mac, and take photos to send to a session.
         NSLocalNetworkUsageDescription: Connect to Kanban Code on your Mac.
+        NSMicrophoneUsageDescription: Dictate messages to your agents. Speech is turned into text on this device.
+        NSSpeechRecognitionUsageDescription: Dictate messages to your agents. Speech is turned into text on this device.
         CFBundleURLTypes:
           - CFBundleURLName: io.kanbancode.mobile
             CFBundleURLSchemes:

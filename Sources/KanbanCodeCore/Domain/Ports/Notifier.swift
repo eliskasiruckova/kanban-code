@@ -8,3 +8,17 @@ public protocol NotifierPort: Sendable {
     /// Check if this notifier is configured and ready.
     func isConfigured() -> Bool
 }
+
+public enum NotificationError: Error, LocalizedError {
+    case apnsFailed
+    case pushoverFailed
+    case macOSNotificationFailed
+
+    public var errorDescription: String? {
+        switch self {
+        case .apnsFailed: "No iPhone took the push"
+        case .pushoverFailed: "Pushover refused the message"
+        case .macOSNotificationFailed: "macOS notification failed"
+        }
+    }
+}

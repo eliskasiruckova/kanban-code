@@ -1233,7 +1233,13 @@ struct AmphetamineSettingsView: View {
 
 struct NotificationSettingsView: View {
     @State private var macNotifications = true
-    @State private var pushoverMode: PushoverMode = .disabled
+    @State private var phonePush = true
+    @State private var apnsKeyId = ""
+    @State private var apnsTeamId = ""
+    @State private var apnsKey = ""
+    @State private var apnsTopic = APNsKey.defaultTopic
+    @State private var phones: [RemoteDeviceStore.PushTarget] = []
+    @State private var pushoverOn = false
     @State private var pushoverToken = ""
     @State private var pushoverUserKey = ""
     @State private var phoneAlertMinutes = 3
@@ -1246,9 +1252,14 @@ struct NotificationSettingsView: View {
 
     private let settingsStore = SettingsStore()
 
-    private var pushoverConfigured: Bool {
-        pushoverMode != .disabled && !pushoverToken.isEmpty && !pushoverUserKey.isEmpty
+    private var apns: APNsKey {
+        APNsKey(keyId: apnsKeyId.trimmingCharacters(in: .whitespaces), teamId: apnsTeamId.trimmingCharacters(in: .whitespaces),
+                key: apnsKey, topic: apnsTopic)
     }
+
+    private var apnsReady: Bool { phonePush && apns.isComplete && !phones.isEmpty }
+    private var pushoverReady: Bool { pushoverOn && !pushoverToken.isEmpty && !pushoverUserKey.isEmpty }
+    private var phoneReady: Bool { apnsReady || pushoverReady }
 
     var body: some View {
         Form {
@@ -1285,35 +1296,66 @@ struct NotificationSettingsView: View {
                 }
             }
 
-            Section("Phone") {
-                Toggle("Send to the phone (Pushover)", isOn: Binding(
-                    get: { pushoverMode != .disabled },
-                    set: { pushoverMode = $0 ? .enabled : .disabled }
-                ))
-                .onChange(of: pushoverMode) { scheduleSave() }
+            Section("iPhone") {
+                Toggle("Send to the Kanban Code iPhone app", isOn: $phonePush)
+                    .onChange(of: phonePush) { scheduleSave() }
 
-                TextField("App Token", text: $pushoverToken)
+                TextField("APNs key id", text: $apnsKeyId)
                     .textFieldStyle(.roundedBorder)
-                    .disabled(pushoverMode == .disabled)
+                    .disabled(!phonePush)
+                    .onChange(of: apnsKeyId) { scheduleSave() }
+                TextField("Team id", text: $apnsTeamId)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(!phonePush)
+                    .onChange(of: apnsTeamId) { scheduleSave() }
+                HStack {
+                    Text(apnsKey.contains("PRIVATE KEY") ? "APNs key (.p8) is set" : "No APNs key (.p8) yet")
+                        .foregroundStyle(apnsKey.contains("PRIVATE KEY") ? Color.secondary : Color.orange)
+                    Spacer()
+                    Button("Choose .p8 File...") { chooseKeyFile() }
+                        .controlSize(.small)
+                        .disabled(!phonePush)
+                }
+
+                if phones.isEmpty {
+                    Text("No iPhone has registered for push yet. Open the iPhone app once after pairing it under Remote Control.")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                } else {
+                    ForEach(phones, id: \.deviceId) { phone in
+                        Label("\(phone.deviceName) (\(phone.registration.environment == .production ? "TestFlight" : "Xcode build"))",
+                              systemImage: "iphone")
+                            .font(.caption)
+                    }
+                }
+
+                Toggle("Also send to Pushover", isOn: $pushoverOn)
+                    .onChange(of: pushoverOn) { scheduleSave() }
+                TextField("Pushover app token", text: $pushoverToken)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(!pushoverOn)
                     .onChange(of: pushoverToken) { scheduleSave() }
-                TextField("User Key", text: $pushoverUserKey)
+                TextField("Pushover user key", text: $pushoverUserKey)
                     .textFieldStyle(.roundedBorder)
-                    .disabled(pushoverMode == .disabled)
+                    .disabled(!pushoverOn)
                     .onChange(of: pushoverUserKey) { scheduleSave() }
+                Text("Pushover gets one high priority message per request when the phone alerts, with a link that opens the request in Kanban Code. It cannot take a message back once the request is answered. Get the keys at pushover.net.")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
 
                 Stepper(value: $phoneAlertMinutes, in: 0...60) {
                     Text(phoneAlertMinutes == 0 ? "Alert the phone at once" : "Alert the phone after \(phoneAlertMinutes) min unanswered")
                 }
-                .disabled(pushoverMode == .disabled)
+                .disabled(!phonePush && !pushoverOn)
                 .onChange(of: phoneAlertMinutes) { scheduleSave() }
 
                 Stepper(value: $awayMinutes, in: 1...30) {
                     Text("Mac counts as away after \(awayMinutes) min without input")
                 }
-                .disabled(pushoverMode == .disabled)
+                .disabled(!phonePush && !pushoverOn)
                 .onChange(of: awayMinutes) { scheduleSave() }
 
-                Text("The phone alerts when a request is still open after the delay, or right away when the Mac is idle, locked, closed, asleep or on the screensaver. One message per request, since Pushover cannot take a message back.")
+                Text("A request lands on the phone silently at once, then alerts when it is still open after the delay, or right away when the Mac is idle, locked, closed, asleep or on the screensaver. Answering it anywhere takes it off the phone. Tapping the notification opens the card.")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
 
@@ -1332,7 +1374,7 @@ struct NotificationSettingsView: View {
                         }
                     }
                     .controlSize(.small)
-                    .disabled(!pushoverConfigured || testSending)
+                    .disabled(!phoneReady || testSending)
 
                     if let testResult {
                         Text(testResult)
@@ -1340,10 +1382,12 @@ struct NotificationSettingsView: View {
                             .foregroundStyle(testResult.contains("Sent") ? .green : .red)
                     }
                 }
-
-                Text("Get your keys at pushover.net")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+            }
+            .task {
+                while !Task.isCancelled {
+                    phones = RemoteDeviceStore().pushTargets()
+                    try? await Task.sleep(for: .seconds(3))
+                }
             }
         }
         .formStyle(.grouped)
@@ -1356,7 +1400,12 @@ struct NotificationSettingsView: View {
             let settings = try await settingsStore.read()
             let n = settings.notifications
             macNotifications = n.macNotifications
-            pushoverMode = n.pushoverMode
+            phonePush = n.phonePush
+            apnsKeyId = n.apns?.keyId ?? ""
+            apnsTeamId = n.apns?.teamId ?? ""
+            apnsKey = n.apns?.key ?? ""
+            apnsTopic = n.apns?.topic ?? APNsKey.defaultTopic
+            pushoverOn = n.pushoverEnabled
             pushoverToken = n.pushoverToken ?? ""
             pushoverUserKey = n.pushoverUserKey ?? ""
             phoneAlertMinutes = max(0, n.phoneAlertDelaySeconds / 60)
@@ -1374,9 +1423,14 @@ struct NotificationSettingsView: View {
             do {
                 var settings = try await settingsStore.read()
                 settings.notifications.macNotifications = macNotifications
-                settings.notifications.pushoverMode = pushoverMode
-                settings.notifications.pushoverToken = pushoverToken.isEmpty ? nil : pushoverToken
-                settings.notifications.pushoverUserKey = pushoverUserKey.isEmpty ? nil : pushoverUserKey
+                settings.notifications.phonePush = phonePush
+                let key = apns
+                settings.notifications.apns = key.keyId.isEmpty && key.teamId.isEmpty && key.key.isEmpty ? nil : key
+                settings.notifications.pushoverMode = pushoverOn ? .enabled : .disabled
+                let token = pushoverToken.trimmingCharacters(in: .whitespaces)
+                let user = pushoverUserKey.trimmingCharacters(in: .whitespaces)
+                settings.notifications.pushoverToken = token.isEmpty ? nil : token
+                settings.notifications.pushoverUserKey = user.isEmpty ? nil : user
                 settings.notifications.phoneAlertDelaySeconds = phoneAlertMinutes * 60
                 settings.notifications.awayAfterSeconds = awayMinutes * 60
                 try await settingsStore.write(settings)
@@ -1390,7 +1444,14 @@ struct NotificationSettingsView: View {
         testResult = nil
         Task {
             do {
-                let sender = PushoverAttentionSender(token: pushoverToken, userKey: pushoverUserKey)
+                var senders: [any PhonePushSender] = []
+                if apnsReady { senders.append(APNsAttentionSender(key: apns, devices: RemoteDeviceStore())) }
+                if pushoverReady {
+                    senders.append(PushoverAttentionSender(
+                        token: pushoverToken.trimmingCharacters(in: .whitespaces),
+                        userKey: pushoverUserKey.trimmingCharacters(in: .whitespaces)))
+                }
+                let sender = PhonePushFanout(senders)
                 let request = AttentionRequest(
                     id: "test", cardId: nil, kind: .question, title: "Test",
                     body: "Phone notifications are working.", options: [])
@@ -1401,6 +1462,18 @@ struct NotificationSettingsView: View {
             }
             testSending = false
         }
+    }
+
+    private func chooseKeyFile() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose the APNs auth key (AuthKey_<key id>.p8)"
+        guard panel.runModal() == .OK, let url = panel.url,
+              let text = try? String(contentsOf: url, encoding: .utf8), text.contains("PRIVATE KEY") else { return }
+        apnsKey = text
+        let name = url.deletingPathExtension().lastPathComponent
+        if apnsKeyId.isEmpty, name.hasPrefix("AuthKey_") { apnsKeyId = String(name.dropFirst("AuthKey_".count)) }
+        scheduleSave()
     }
 }
 

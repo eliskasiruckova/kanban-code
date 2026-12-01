@@ -97,6 +97,13 @@ public enum RemoteClientError: Error, Sendable, Equatable, LocalizedError {
         }
     }
 
+    /// The text of a request that got no answer in its time.
+    public static let timedOutText = "The request timed out."
+
+    /// The request got no answer in its time: the server may still be doing
+    /// what it was asked.
+    public var isTimeout: Bool { self == .transport(Self.timedOutText) }
+
     /// Retrying will not help: the token is refused.
     public var isAuthFailure: Bool {
         switch self {
@@ -152,6 +159,15 @@ public struct RemoteClient: Sendable {
 
     public func me() async throws -> RemoteDevice {
         try await send(makeRequest("GET", "v1/me"))
+    }
+
+    /// Registers this device's APNs token, so the master pushes to it.
+    public func registerPush(_ registration: RemotePushRegistration) async throws {
+        try await sendEmpty(makeRequest("PUT", "v1/me/push", body: registration))
+    }
+
+    public func unregisterPush() async throws {
+        try await sendEmpty(makeRequest("DELETE", "v1/me/push"))
     }
 
     /// The working set (no archived cards, recent Done only), or every card with `all`.
@@ -336,6 +352,14 @@ public struct RemoteClient: Sendable {
                                                                       note: note, noteFollows: noteFollows ? true : nil)))
     }
 
+    /// The AWS credentials from SSO an open vault approval asks for, minted
+    /// by this master from its own sign-in. A master that asks another to
+    /// mint for an approval the phone sent: only the Mac has the sign-in.
+    public func mintAttentionSso(id: String) async throws -> [String: AwsProcessCredentials] {
+        let response: AttentionSsoResponse = try await send(makeRequest("POST", "v1/attention/\(Self.escape(id))/sso"))
+        return response.credentials
+    }
+
     /// The note of a refusal sent with `noteFollows`; nil sends the
     /// refusal on without one.
     /// `typing` sends no note: the owner is writing one, wait longer.
@@ -351,9 +375,20 @@ public struct RemoteClient: Sendable {
 
     /// Asks the master to add this device's key to the owner keys. The
     /// human approves it on a device that already holds one.
-    public func vaultEnrol(name: String, kind: VaultOwnerRecipient.Kind, publicKey: String) async throws {
-        try await sendEmpty(makeRequest("POST", "v1/vault/owner/enrol",
-                                        body: VaultEnrolRequest(name: name, kind: kind, publicKey: publicKey)))
+    /// `replaces` names this device's earlier keys that no longer open.
+    /// The answer says what happened: `granted` when the key is already
+    /// an owner key, `pending` while the human is asked, `denied` otherwise.
+    @discardableResult
+    public func vaultEnrol(name: String, kind: VaultOwnerRecipient.Kind, publicKey: String,
+                           replaces: [String] = []) async throws -> RemoteVaultResponse {
+        try await vaultAnswer(makeRequest("POST", "v1/vault/owner/enrol",
+                                          body: VaultEnrolRequest(name: name, kind: kind, publicKey: publicKey,
+                                                                  replaces: replaces.isEmpty ? nil : replaces)))
+    }
+
+    /// GET /v1/machines: this master and the ones it knows.
+    public func machines() async throws -> RemoteMachineList {
+        try await send(makeRequest("GET", "v1/machines"))
     }
 
     /// Reports where the Mac user is, so a master without a screen knows
@@ -471,6 +506,13 @@ public struct RemoteClient: Sendable {
         let response: URLResponse
         do {
             (data, response) = try await session.data(for: request)
+        } catch let error as URLError where error.code == .timedOut {
+            throw RemoteClientError.transport(RemoteClientError.timedOutText)
+        } catch let error as URLError where error.code == .cancelled {
+            // The caller's task went away: not a failure of the machine.
+            throw CancellationError()
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             throw RemoteClientError.transport(error.localizedDescription)
         }

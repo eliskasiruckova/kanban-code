@@ -52,6 +52,19 @@ Or skip the confirmation prompt by passing the link at launch:
 SIMCTL_CHILD_KANBANCODE_PAIR_LINK='kanbancode://pair?...' xcrun simctl launch booted io.kanbancode.mobile
 ```
 
+## Layout by width
+
+The board is a `NavigationSplitView` (`Views/BoardScreen.swift`) with one navigation state, `path`:
+
+- Compact width (an iPhone, a folded iPhone Duo): the split view collapses into a single stack, the board with the card pushed over it, as on any iPhone.
+- Regular width (an iPad, an unfolded iPhone Duo, a large iPhone in landscape): the board is the sidebar and the open card (chat, terminal, conversations) is the detail column beside it.
+
+`path.first` is the sidebar's selection and the rest is pushed in the detail column, so folding or unfolding keeps the open card, its draft and an open conversation. Toolbar items are native `.toolbar` items with a title and a symbol, which lets iPhone Duo place them in its vertical bar.
+
+Unfolded, flat or half open, the inner display is one screen: the sidebar has the system's width from the left edge, as in Mail or Notes, and the card fills the rest across the fold. The split never snaps to the fold.
+
+The app needs the iOS 27.1 SDK or later to get the whole iPhone Duo display, so the Duo build and `DuoLayoutTests` run on GitHub Actions (`.github/workflows/ios.yml`, job `duo`, on the `xcode-27` image). Locally the same test runs on an iPad simulator; it skips on a compact iPhone, and skips its fold step unless `TEST_RUNNER_KC_FOLD_DIR` names a folder where the host answers `fold`, `unfold` and `half` (90 degrees) requests.
+
 ## Markdown in chat messages
 
 `MarkdownText` in `Views/ChatPane.swift` draws assistant messages: fenced code, headings, lists, inline styles and tables.
@@ -68,6 +81,21 @@ A table is read by `MarkdownTable` in `Sources/KanbanCodeRemoteKit/MarkdownTable
 
 The Mac chat draws tables through MarkdownUI.
 
+## TestFlight
+
+`make ios-testflight` (or `Scripts/ios-release/release-testflight.sh [git-ref]`, default `origin/main`) ships a build to TestFlight:
+
+1. Starts the `iOS` workflow (`.github/workflows/ios.yml`) with `build=<YYYYmmddHHMM>` and the commit. Its `archive` job runs on GitHub's `xcode-27` image and archives the app unsigned. The Mac has Xcode 26; only the iOS 27.1+ SDK gives the app the whole display on iPhone Duo, so the script refuses an archive linked against an older SDK.
+2. Reads the App Store Connect API key and the Apple Distribution identity (team XC2B8QXW6P) from kv (`laze/prod/ASC_KEY_*`, `laze/prod/IOS_DIST_P12_*`), the same as the Laze iOS release.
+3. `ensure-app.mjs` registers the App ID `io.kanbancode.mobile`, turns on Push Notifications, finds or makes an App Store profile, checks the App Store Connect app exists (the API cannot create one) and makes the internal TestFlight group Team.
+4. Signs `KanbanCodeMobile.app` with that profile and `entitlements.py` (the profile's identifiers, `aps-environment` production, time sensitive notifications), uploads the IPA with `altool` and waits until App Store Connect has processed the build.
+
+`PROFILE=<file.mobileprovision> make ios-testflight` signs with a profile made in the developer portal, for when Apple refuses the provisioning API. Runs and logs are in `.claude/tmp/ios-release/run-<build>`. TestFlight builds get no What to Test notes.
+
+## Push notifications
+
+The app asks for notification permission on first launch, registers for APNs and sends its device token to every paired master with `PUT /v1/me/push` (see [docs/remote-control.md](../../docs/remote-control.md), "Push to the iPhone"). Builds installed from Xcode use the APNs sandbox, TestFlight builds production. The master that raised an attention request pushes it straight to the phone; tapping it opens the card, and answering it anywhere takes it off the phone. Only Release builds carry the `aps-environment` entitlement (`KanbanCodeMobile.entitlements`), so `make ios-device` keeps working with a free team. UI tests skip the permission prompt unless they set `KANBANCODE_PUSH=1`.
+
 ## Install on your iPhone
 
 1. `make ios-project`, then open `Apps/iOS/KanbanCodeMobile.xcodeproj` in Xcode.
@@ -77,7 +105,16 @@ The Mac chat draws tables through MarkdownUI.
 
 From the command line, with Xcode signed in to your Apple account: `make ios-device` builds and installs on every connected, paired iPhone.
 
-`make ios-autoinstall` adds a LaunchAgent that runs `Scripts/ios-device-refresh.sh` every 10 minutes. When a paired iPhone is reachable (USB, or awake on the same Wi-Fi), it reinstalls the app if it is missing, if its provisioning profile ends within 7 days, or if the iOS sources changed since the last install. The log is `~/.kanban-code/logs/ios-device-refresh.log`. `make ios-autoinstall-remove` takes it out.
+`make ios-autoinstall` adds a LaunchAgent that runs `Scripts/ios-device-refresh.sh` every 10 minutes. When a paired physical iPhone is reachable (USB, or awake on the same Wi-Fi; simulators and the Mac are skipped), it reinstalls the app if it is missing, if its provisioning profile is about to end, or if the iOS sources changed since the last install (the last commit touching them). The log is `~/.kanban-code/logs/ios-device-refresh.log`. `make ios-autoinstall-remove` takes it out.
+
+The script signs with a paid team Xcode is signed in to, else with a free personal team (any Apple ID added under Xcode > Settings > Apple Accounts):
+
+- A free team cannot use the App ID `io.kanbancode.mobile`, so it installs `io.kanbancode.mobile.dev` (`KC_BUNDLE_ID_SUFFIX` in `project.yml`), a separate app on the phone with its own pairing.
+- Its profile lasts 7 days, so the app is reinstalled when less than 2 days are left (`FREE_RENEW_DAYS`); a paid team's profile, when less than 7 days are left (`RENEW_DAYS`).
+- The Debug build has no entitlements, so no push through APNs; the masters' Pushover alerts still arrive.
+- The first install needs Settings > General > VPN & Device Management > trust the developer on the phone.
+
+`KC_IOS_TEAM` and `KC_IOS_BUNDLE_ID_SUFFIX` pick the team and the suffix by hand, in the environment or in `~/.kanban-code/ios-device/config` (sourced by the script, so the LaunchAgent sees them).
 
 ## Connect to the Mac
 
