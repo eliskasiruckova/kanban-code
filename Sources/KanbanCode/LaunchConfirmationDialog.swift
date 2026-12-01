@@ -202,7 +202,7 @@ struct LaunchConfirmationDialog: View {
                             }
                         }
                         .font(.app(.callout))
-                        .help("Where the session starts. Inside it, Shift+Tab switches between all four levels.")
+                        .help("Where the session starts. Inside it, Shift+Tab switches between Ask, Accept edits and Auto.")
                     }
 
                     // Editable command

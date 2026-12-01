@@ -623,7 +623,7 @@ program
   .argument("<slug>", "Readable agent slug, e.g. dependabot-scout")
   .requiredOption("--cwd <path>", "Working directory for the session (the agent's worktree/workspace)")
   .option("--model <model>", "Model alias or full name")
-  .option("--permission-mode <level>", "What the session may do without asking: ask, acceptEdits, auto or bypass (Shift+Tab switches inside the session)", DEFAULT_PERMISSION_LEVEL)
+  .option("--permission-mode <level>", "What the session may do without asking: ask, acceptEdits, auto or bypass", DEFAULT_PERMISSION_LEVEL)
   .option("--no-skip-permissions", "Same as --permission-mode ask")
   .option("--no-resume", "Always start a fresh session, never resume a prior one under this slug (for ephemeral agents)")
   .option("--host <host>", "Where the session runs: tmux, or rush (a rush host that moves between signed-in Claude accounts)", "tmux")

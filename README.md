@@ -226,7 +226,7 @@ Kanban Code uses [Claude Code hooks](https://docs.anthropic.com/en/docs/claude-c
 
 The hooks live in Kanban Code's own settings file, `~/.kanban-code/claude-settings.json`, which is passed with `--settings` (and the kanban-code skill with `--plugin-dir`) to each Claude session Kanban Code starts. Your `~/.claude/settings.json` is never changed, so a `claude` you start yourself gets none of them.
 
-Each card starts at a permission level: **Ask**, **Accept edits**, **Auto** (the default) or **Bypass**. Pick it in the launch dialog; Settings → Assistants holds the default. A card resumes at its own level, and inside a session Shift+Tab switches between all four.
+Each card starts at a permission level: **Ask**, **Accept edits**, **Auto** (the default) or **Bypass**. Pick it in the launch dialog; Settings → Assistants holds the default. A card resumes at its own level, and inside a session Shift+Tab switches between Ask, Accept edits and Auto (Bypass only applies when a card starts in it).
 
 To remove everything Kanban Code put on your Mac, run `kanban uninstall` (or `make uninstall`). It lists what it will delete and asks first.
 

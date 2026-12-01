@@ -287,7 +287,7 @@ export function writeRushClaudeWrapper(bin = "claude"): string {
   bin = bin.includes("/") ? bin : (onPath(bin) ?? bin);
   const path = join(kanbanHome(), "rush", "claude-wrapper.sh");
   const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
-  const content = `#!/bin/sh\n# Written by Kanban Code: claude with Kanban's settings and plugin, for rush.\nexec ${[bin, ...kanbanClaudeLaunchArgs(), "--allow-dangerously-skip-permissions"].map(quote).join(" ")} "$@"\n`;
+  const content = `#!/bin/sh\n# Written by Kanban Code: claude with Kanban's settings and plugin, for rush.\nexec ${[bin, ...kanbanClaudeLaunchArgs()].map(quote).join(" ")} "$@"\n`;
   if (!existsSync(path) || readFileSync(path, "utf-8") !== content) {
     mkdirSync(join(kanbanHome(), "rush"), { recursive: true });
     writeFileSync(path, content);

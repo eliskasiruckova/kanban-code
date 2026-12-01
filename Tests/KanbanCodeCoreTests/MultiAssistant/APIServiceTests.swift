@@ -120,11 +120,11 @@ struct APIServiceTests {
     func editedServiceUpdatesCommand() {
         let original = APIService(id: "svc-1", name: "Ollama", assistant: .claude, modelFlag: "qwen3")
         let originalCmd = CodingAssistant.claude.launchCommand(permissionLevel: .bypass, worktreeName: nil, service: original)
-        #expect(originalCmd == "claude --model qwen3 -- --permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin")
+        #expect(originalCmd == "claude --model qwen3 -- --permission-mode bypassPermissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin")
 
         let edited = APIService(id: "svc-1", name: "Ollama", assistant: .claude, launcherPrefix: "ollama launch", modelFlag: "qwen3-v2")
         let editedCmd = CodingAssistant.claude.launchCommand(permissionLevel: .bypass, worktreeName: nil, service: edited)
-        #expect(editedCmd == "ollama launch claude --model qwen3-v2 -- --permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin")
+        #expect(editedCmd == "ollama launch claude --model qwen3-v2 -- --permission-mode bypassPermissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin")
     }
 
     @Test("Deleting the default service clears the default ID mapping")

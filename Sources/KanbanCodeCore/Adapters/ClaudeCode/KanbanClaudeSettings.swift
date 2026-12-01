@@ -113,8 +113,7 @@ public enum KanbanClaudeSettings {
         func quote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
         let args = [claude,
                     "--settings", settingsPath(kanbanHome: kanbanHome),
-                    "--plugin-dir", pluginPath(kanbanHome: kanbanHome),
-                    "--allow-dangerously-skip-permissions"]
+                    "--plugin-dir", pluginPath(kanbanHome: kanbanHome)]
         return "#!/bin/sh\n# Written by Kanban Code: claude with Kanban's settings and plugin, for rush.\n"
             + "exec \(args.map(quote).joined(separator: " ")) \"$@\"\n"
     }

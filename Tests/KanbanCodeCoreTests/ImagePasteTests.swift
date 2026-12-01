@@ -447,7 +447,7 @@ struct LaunchSessionSendKeysTests {
 
         let cmd = mock.lastCommand ?? ""
         #expect(cmd.contains("claude"))
-        #expect(cmd.contains("--permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
+        #expect(cmd.contains("--permission-mode bypassPermissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
         #expect(!cmd.contains("fix the bug"))
     }
 
@@ -485,6 +485,6 @@ struct LaunchSessionSendKeysTests {
 
         let cmd = mock.lastCommand ?? ""
         #expect(cmd.contains("--worktree"))
-        #expect(!cmd.contains("--permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
+        #expect(!cmd.contains("--permission-mode bypassPermissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
     }
 }

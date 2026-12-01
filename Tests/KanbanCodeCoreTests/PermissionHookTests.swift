@@ -107,10 +107,18 @@ struct KanbanClaudeSettingsTests {
 
     @Test func claudeLaunchesCarryTheLevelAndKanbanSettings() {
         let launch = CodingAssistant.claude.launchCommand(permissionLevel: .auto, worktreeName: nil)
-        #expect(launch == "claude --permission-mode auto --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin")
+        #expect(launch == "claude --permission-mode auto --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin")
         let resume = CodingAssistant.claude.resumeCommand(sessionId: "abc", permissionLevel: .ask)
-        #expect(resume == "claude --permission-mode manual --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin --resume abc")
+        #expect(resume == "claude --permission-mode manual --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin --resume abc")
         #expect(!CodingAssistant.gemini.launchCommand(permissionLevel: .bypass, worktreeName: nil).contains("--settings"))
         #expect(CodingAssistant.codex.launchCommand(permissionLevel: .ask, worktreeName: nil).hasPrefix("codex -c"))
+    }
+
+    @Test("No level starts Claude with the flag that shows the bypass warning at startup")
+    func noLevelAllowsBypassFromOtherModes() {
+        for level in PermissionLevel.allCases {
+            #expect(!level.launchFlags(for: .claude).contains("--allow-dangerously-skip-permissions"))
+        }
+        #expect(!KanbanClaudeSettings.rushWrapperScript(claude: "/bin/claude").contains("--allow-dangerously-skip-permissions"))
     }
 }

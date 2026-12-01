@@ -1,6 +1,9 @@
 /// How much a Kanban-started session may do without asking. Mirrors the Swift
 /// PermissionLevel. A session starts in its level and, for Claude, can move
-/// between all of them with Shift+Tab.
+/// between ask, acceptEdits and auto with Shift+Tab. Bypass is reached only
+/// by starting in it: the flag that keeps it in the cycle
+/// (`--allow-dangerously-skip-permissions`) makes every session show the
+/// bypass warning at startup, whatever its level.
 export type PermissionLevel = "ask" | "acceptEdits" | "auto" | "bypass";
 
 export const PERMISSION_LEVELS: readonly PermissionLevel[] = ["ask", "acceptEdits", "auto", "bypass"] as const;

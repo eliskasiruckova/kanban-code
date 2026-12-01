@@ -32,12 +32,12 @@ describe("runtime descriptor", () => {
     assert.deepEqual(
       c.buildArgs({ sessionId: "sid", slug: "agent", resume: false, permissionLevel: "auto", model: "opus" }),
       ["--session-id", "sid", "--name", "agent", ...kanban,
-        "--permission-mode", "auto", "--allow-dangerously-skip-permissions", "--model", "opus"]
+        "--permission-mode", "auto", "--model", "opus"]
     );
     assert.deepEqual(
       c.buildArgs({ sessionId: "sid", slug: "agent", resume: true, permissionLevel: "bypass" }),
       ["--resume", "sid", "--name", "agent", ...kanban,
-        "--permission-mode", "bypassPermissions", "--allow-dangerously-skip-permissions"]
+        "--permission-mode", "bypassPermissions"]
     );
   });
 

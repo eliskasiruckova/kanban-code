@@ -2,8 +2,10 @@ import Foundation
 
 /// How much a card's assistant may do without asking. Chosen when a card
 /// launches and kept on the card, so a resume starts at the same level.
-/// Inside a Claude session the level can still be changed with Shift+Tab:
-/// every Kanban session can reach all four.
+/// Inside a Claude session Shift+Tab moves between Ask, Accept edits and
+/// Auto. Bypass is reached only by starting in it: the flag that keeps it in
+/// the cycle (`--allow-dangerously-skip-permissions`) makes every session
+/// show Claude Code's bypass warning at startup, whatever its level.
 public enum PermissionLevel: String, Codable, Sendable, CaseIterable {
     /// Asks before commands and edits.
     case ask
@@ -39,8 +41,7 @@ public enum PermissionLevel: String, Codable, Sendable, CaseIterable {
     public func launchFlags(for assistant: CodingAssistant) -> [String] {
         switch assistant {
         case .claude:
-            // Bypass stays in the Shift+Tab cycle whatever the starting level.
-            ["--permission-mode", claudePermissionMode, "--allow-dangerously-skip-permissions"]
+            ["--permission-mode", claudePermissionMode]
         case .gemini:
             switch self {
             case .ask: ["--approval-mode", "default"]

@@ -68,10 +68,10 @@ const claude: RuntimeSpec = {
     if (resume) args.push("--resume", sessionId, "--name", slug);
     else args.push("--session-id", sessionId, "--name", slug);
     // Kanban's hooks, statusline and skill come with the session, never
-    // from ~/.claude. The session starts in its level, and bypass stays in
-    // the Shift+Tab cycle whatever level it starts in.
+    // from ~/.claude. The session starts in its level (see PermissionLevel
+    // in permissions.ts for why bypass is not in the Shift+Tab cycle).
     args.push(...kanbanClaudeLaunchArgs());
-    args.push("--permission-mode", claudePermissionMode(permissionLevel), "--allow-dangerously-skip-permissions");
+    args.push("--permission-mode", claudePermissionMode(permissionLevel));
     if (model) args.push("--model", model);
     return args;
   },

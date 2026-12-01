@@ -67,7 +67,7 @@ struct AssistantCommandTemplateTests {
         )
 
         let command = try #require(tmux.lastCommand)
-        #expect(command.contains("SHELL=/bin/bash langwatch claude --permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
+        #expect(command.contains("SHELL=/bin/bash langwatch claude --permission-mode bypassPermissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
         #expect(command.hasPrefix("cd '/tmp/project' && SHELL="))
     }
 
@@ -86,7 +86,7 @@ struct AssistantCommandTemplateTests {
         )
 
         let command = try #require(tmux.lastCommand)
-        #expect(command.hasSuffix("claude --permission-mode manual --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin --resume abcdef12-3456 --rc"))
+        #expect(command.hasSuffix("claude --permission-mode manual --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin --resume abcdef12-3456 --rc"))
     }
 
     @Test("A template without a placeholder still prefixes the resume command")
@@ -142,6 +142,6 @@ struct AssistantCommandTemplateTests {
         )
 
         let command = try #require(tmux.lastCommand)
-        #expect(command == "cd '/tmp/project' && claude --permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin")
+        #expect(command == "cd '/tmp/project' && claude --permission-mode bypassPermissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin")
     }
 }

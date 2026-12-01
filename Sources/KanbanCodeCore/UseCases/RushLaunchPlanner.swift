@@ -64,7 +64,7 @@ public enum RushLaunchPlanner {
     /// set.
     public static func wrapperCommand(template: String?, service: APIService?) -> String {
         ([wrappedCommand(template: template, service: service)]
-            + KanbanClaudeSettings.claudeArguments + ["--allow-dangerously-skip-permissions"])
+            + KanbanClaudeSettings.claudeArguments)
             .joined(separator: " ")
     }
 

@@ -314,7 +314,7 @@ struct AssistantsSettingsView: View {
                         Text(level.displayName).tag(level)
                     }
                 }
-                Text("Each card keeps the level it launched with, and its launch dialog can change it. Inside a Kanban session, Shift+Tab switches between all four levels. Sessions you start yourself are not affected.")
+                Text("Each card keeps the level it launched with, and its launch dialog can change it. Inside a Kanban session, Shift+Tab switches between Ask, Accept edits and Auto; Bypass only applies when a card starts in it. Sessions you start yourself are not affected.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } header: {

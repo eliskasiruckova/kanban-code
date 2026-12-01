@@ -50,7 +50,7 @@ struct LaunchSessionMultiAssistantTests {
 
         let cmd = mock.lastCommand ?? ""
         #expect(cmd.contains("claude"))
-        #expect(cmd.contains("--permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
+        #expect(cmd.contains("--permission-mode bypassPermissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
         #expect(!cmd.contains("gemini"))
         #expect(!cmd.contains("--approval-mode yolo"))
     }
@@ -76,7 +76,7 @@ struct LaunchSessionMultiAssistantTests {
         #expect(cmd.contains("gemini"))
         #expect(cmd.contains("--approval-mode yolo"))
         #expect(!cmd.contains("claude"))
-        #expect(!cmd.contains("--permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
+        #expect(!cmd.contains("--permission-mode bypassPermissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
     }
 
     @Test("Launch with Gemini skips worktree even when provided")
@@ -120,7 +120,7 @@ struct LaunchSessionMultiAssistantTests {
         #expect(cmd.contains("--no-alt-screen"))
         #expect(cmd.contains("--dangerously-bypass-approvals-and-sandbox"))
         #expect(!cmd.contains("--approval-mode yolo"))
-        #expect(!cmd.contains("--permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
+        #expect(!cmd.contains("--permission-mode bypassPermissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
     }
 
     @Test("Launch with Codex skips worktree even when provided")
@@ -180,7 +180,7 @@ struct LaunchSessionMultiAssistantTests {
         let cmd = mock.lastCommand ?? ""
         #expect(cmd.contains("claude"))
         #expect(cmd.contains("--resume sess_abcdef12-rest"))
-        #expect(cmd.contains("--permission-mode bypassPermissions --allow-dangerously-skip-permissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
+        #expect(cmd.contains("--permission-mode bypassPermissions --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"))
     }
 
     @Test("Resume with Gemini uses gemini command and prefix")

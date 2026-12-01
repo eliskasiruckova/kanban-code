@@ -128,7 +128,7 @@ struct RushTests {
 
     @Test("A command template or a service launcher becomes the binary rush runs")
     func wrapperCommand() {
-        let kanban = " --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin --allow-dangerously-skip-permissions"
+        let kanban = " --settings ~/.kanban-code/claude-settings.json --plugin-dir ~/.kanban-code/claude-plugin"
         #expect(!RushLaunchPlanner.wraps(template: nil, service: nil))
         #expect(!RushLaunchPlanner.wraps(template: "${cli_command}", service: nil))
         #expect(RushLaunchPlanner.wraps(template: "langwatch ${cli_command}", service: nil))
